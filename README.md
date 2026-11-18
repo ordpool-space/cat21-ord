@@ -7,7 +7,7 @@ Fork of [ord](https://github.com/ordinals/ord) that indexes [CAT-21](https://git
 
 With the `--index-cat21` flag, real inscriptions are completely ignored and only `nLockTime=21` transactions are indexed. This gives us sat tracking, transfer detection, and the full ord API for free. Without the flag, ord behaves 100% like upstream. See [FORK.md](FORK.md) for details.
 
-> **Cat numbers:** Because the index only contains cats, ord's inscription number equals the cat number. The genesis cat (block 815855) is cat #0, the next is cat #1, and so on — matching the official numbering on the [Dune dashboard](https://dune.com/ethspresso/cat21).
+> **Cat numbers:** Because the index only contains cats, ord's inscription number equals the cat number. The genesis cat (block 824205) is cat #0, the next is cat #1, and so on, matching the official numbering on the [Dune dashboard](https://dune.com/ethspresso/cat21).
 
 ---
 

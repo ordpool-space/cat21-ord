@@ -61,7 +61,7 @@ Why: every changed line is a potential conflict on the next rebase onto upstream
 | `--index-addresses` | recommended, address lookups |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
 
-Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ignores all real inscriptions (it does not even parse tapscript witnesses), checks `nLockTime == 21` on every transaction, creates a fake empty envelope for matches, and uses `first_cat21_height` (block 815855, the genesis cat) instead of `first_inscription_height`.
+Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ignores all real inscriptions (it does not even parse tapscript witnesses), checks `nLockTime == 21` on every transaction, creates a fake empty envelope for matches, and uses `first_cat21_height` (block 815855, a start height below the genesis cat at block 824205) instead of `first_inscription_height`.
 
 ## Key files
 
@@ -69,7 +69,7 @@ Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ign
 |---|---|
 | `src/options.rs` | `--index-cat21` CLI flag |
 | `src/settings.rs` | wires the flag through; overrides `first_inscription_height()` when active |
-| `src/chain.rs` | `first_cat21_height()`, block 815855 |
+| `src/chain.rs` | `first_cat21_height()`, block 815855 (scan start; the genesis cat is in block 824205) |
 | `src/index/updater/inscription_updater.rs` | the nLockTime check and fake envelope creation |
 | `src/subcommand/server.rs` | `cat21_text_layer` middleware, `/cat/` and `/cats` routes |
 

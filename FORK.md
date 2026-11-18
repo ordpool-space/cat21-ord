@@ -21,7 +21,7 @@ When `--index-cat21` is active, `from_transaction()` is bypassed entirely. Inste
 
 ### 3. Start height — `src/chain.rs`
 
-`first_cat21_height()` defines block 815855 — the genesis cat block (first `nLockTime=21` transaction in Bitcoin history). This prevents ord from scanning earlier blocks.
+`first_cat21_height()` defines block 815855 as the mainnet scan start, so ord skips earlier blocks. It lies below the genesis cat (cat #0, block 824205), which is therefore inside the scanned range.
 
 ### 4. Database format — `src/index/entry.rs`
 
@@ -37,7 +37,7 @@ When `--index-cat21` is active, `from_transaction()` is bypassed entirely. Inste
 
 ## Cat Numbers = Inscription Numbers
 
-Because `--index-cat21` ignores all real inscriptions, the only things in the index are cats. This means ord's inscription number IS the cat number. The genesis cat (block 815855) gets inscription number 0 = **cat #0**. The next cat gets inscription number 1 = **cat #1**, and so on. This matches the official "cat number" as shown on the [Dune dashboard](https://dune.com/ethspresso/cat21).
+Because `--index-cat21` ignores all real inscriptions, the only things in the index are cats. This means ord's inscription number IS the cat number. The genesis cat (block 824205) gets inscription number 0 = **cat #0**. The next cat gets inscription number 1 = **cat #1**, and so on. This matches the official "cat number" as shown on the [Dune dashboard](https://dune.com/ethspresso/cat21).
 
 No translation between inscription numbers and cat numbers is needed — they are the same thing in this dedicated index.
 

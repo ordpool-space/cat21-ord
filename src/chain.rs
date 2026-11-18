@@ -57,7 +57,10 @@ impl Chain {
     Rune::first_rune_height(self.into())
   }
 
-  // CAT-21 😺 - START: genesis cat block (first nLockTime=21 tx in Bitcoin history)
+  // CAT-21 😺 - START: mainnet start height for `--index-cat21`, which replaces
+  // first_inscription_height so ord skips earlier blocks. It lies below the
+  // genesis cat (cat #0, block 824205, txid 98316dcb...ac03892), so cat #0 is
+  // inside the scanned range.
   pub(crate) fn first_cat21_height(self) -> u32 {
     match self {
       Self::Mainnet => 815855,

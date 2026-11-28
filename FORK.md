@@ -64,6 +64,10 @@ All CAT-21 display transformations use two axum middlewares. Templates render pl
 
 The terminology replacement also applies to JSON responses (`application/json`). Field names are renamed: `"inscriptions"` → `"cats"`, `"inscription_count"` → `"cat_count"`, etc. Clients consuming the JSON API should use the cat terminology, not standard ord field names.
 
+### CORS
+
+With `--index-cat21` the explorer and JSON routes (and the fallback) answer `Access-Control-Allow-Origin` only for `https://ordpool.space`, `https://cat21.space`, `https://cubes.haushoppe.art`, and `http://localhost` / `http://127.0.0.1` on any port (`cat21_cors_origin_allowed`), with `Vary: Origin`. Any other origin, `null` included, gets no header. The recursive routes (`/r/*`, `/blockhash`, `/blockheight`, `/blocktime`, `/cat21/alive`) and the proxiable content routes (`/content`, `/r/inscription`, ...) keep `*`: inscriptions run in sandboxed iframes whose requests carry `Origin: null`, and allowing `null` is the same as allowing everyone. Without the flag every route answers `*`, as upstream does.
+
 ### Cat Preview + Traits
 
 - **Preview**: `PreviewCat21Html` renders the cat SVG client-side via `cat21.js`, using `SHA256(txId + blockHash)` and fee rate

@@ -31,7 +31,7 @@ use {
   tokio_stream::StreamExt,
   tower_http::{
     compression::CompressionLayer,
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     set_header::SetResponseHeaderLayer,
     validate_request::ValidateRequestHeaderLayer,
   },
@@ -294,8 +294,22 @@ impl Server {
         .route("/tx/{txid}", get(Self::transaction))
         .route("/update", get(Self::update));
 
+      // CAT-21 😺 - START
+      // The explorer and JSON routes answer CORS for our own sites only (see
+      // `cat21_cors_origin_allowed`), so the fallback is attached here, inside
+      // that layer. The recursive and content routes below keep `*`.
+      let router =
+        router
+          .fallback(Self::fallback)
+          .layer(Self::cors_layer(if server_config.index_cat21 {
+            AllowOrigin::predicate(Self::cat21_cors_origin_allowed)
+          } else {
+            AllowOrigin::from(Any)
+          }));
+      // CAT-21 😺 - END
+
       // recursive endpoints
-      let router = router
+      let recursive_routes = Router::new()
         .route("/blockhash", get(r::blockhash_string))
         .route("/blockhash/{height}", get(r::block_hash_from_height_string))
         .route("/blockheight", get(r::blockheight_string))
@@ -352,10 +366,18 @@ impl Server {
         )
         .layer(axum::middleware::from_fn(Self::proxy_layer));
 
-      let router = router.merge(proxiable_routes);
+      // CAT-21 😺 - START
+      // Inscriptions run in sandboxed iframes, whose requests carry
+      // `Origin: null`; allowing `null` is the same as allowing any origin, so
+      // the recursive and content routes answer `*`.
+      let router = router.merge(
+        recursive_routes
+          .merge(proxiable_routes)
+          .layer(Self::cors_layer(AllowOrigin::from(Any))),
+      );
+      // CAT-21 😺 - END
 
       let router = router
-        .fallback(Self::fallback)
         .layer(axum::middleware::from_fn(Self::cat21_text_layer)) // CAT-21 😺
         .layer(Extension(index))
         .layer(Extension(server_config.clone()))
@@ -368,12 +390,6 @@ impl Server {
           header::STRICT_TRANSPORT_SECURITY,
           HeaderValue::from_static("max-age=31536000; includeSubDomains; preload"),
         ))
-        .layer(
-          CorsLayer::new()
-            .allow_methods([http::Method::GET, http::Method::POST])
-            .allow_headers([http::header::CONTENT_TYPE])
-            .allow_origin(Any),
-        )
         .layer(CompressionLayer::new())
         .with_state(server_config.clone());
 
@@ -623,6 +639,41 @@ impl Server {
 
     Ok(acceptor)
   }
+
+  // CAT-21 😺 - START
+  fn cors_layer(allow_origin: AllowOrigin) -> CorsLayer {
+    CorsLayer::new()
+      .allow_methods([http::Method::GET, http::Method::POST])
+      .allow_headers([http::header::CONTENT_TYPE])
+      .allow_origin(allow_origin)
+  }
+
+  /// The origins whose pages may read the explorer and JSON routes in a
+  /// browser: the family's sites, and local development on any port. Every
+  /// other origin, `null` included, gets no `Access-Control-Allow-Origin`.
+  fn cat21_cors_origin_allowed(origin: &HeaderValue, _: &http::request::Parts) -> bool {
+    const SITES: [&str; 3] = [
+      "https://ordpool.space",
+      "https://cat21.space",
+      "https://cubes.haushoppe.art",
+    ];
+    const LOCAL_HOSTS: [&str; 2] = ["http://localhost", "http://127.0.0.1"];
+
+    let Ok(origin) = origin.to_str() else {
+      return false;
+    };
+
+    SITES.contains(&origin)
+      || LOCAL_HOSTS.iter().any(|host| {
+        origin.strip_prefix(host).is_some_and(|rest| {
+          rest.is_empty()
+            || rest
+              .strip_prefix(':')
+              .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+        })
+      })
+  }
+  // CAT-21 😺 - END
 
   async fn proxy_layer(
     server_config: Extension<Arc<ServerConfig>>,

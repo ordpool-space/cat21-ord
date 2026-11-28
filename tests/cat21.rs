@@ -726,4 +726,135 @@ fn wallet_without_cat21_flag_cannot_parse_cat_server_responses() {
     .stderr_regex(".*blessed_inscriptions.*")
     .run_and_extract_stdout();
 }
+
+/// `Access-Control-Allow-Origin` of a GET to `path` from `origin` (no Origin
+/// header when `None`), and whether `Vary` names `Origin`.
+fn cors_get(ord: &TestServer, path: &str, origin: Option<&str>) -> (Option<String>, bool) {
+  let mut request = reqwest::blocking::Client::new().get(ord.url().join(path).unwrap());
+  if let Some(origin) = origin {
+    request = request.header(reqwest::header::ORIGIN, origin);
+  }
+  let response = request.send().unwrap();
+  let allow_origin = response
+    .headers()
+    .get(reqwest::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+    .map(|value| value.to_str().unwrap().to_string());
+  let vary_origin = response
+    .headers()
+    .get_all(reqwest::header::VARY)
+    .iter()
+    .any(|value| value.to_str().unwrap().to_lowercase().contains("origin"));
+  (allow_origin, vary_origin)
+}
+
+#[test]
+fn cors_allows_the_family_sites_and_localhost_on_explorer_routes() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  for origin in [
+    "https://ordpool.space",
+    "https://cat21.space",
+    "https://cubes.haushoppe.art",
+    "http://localhost",
+    "http://localhost:4200",
+    "http://127.0.0.1:3333",
+  ] {
+    assert_eq!(
+      cors_get(&ord, "/status", Some(origin)),
+      (Some(origin.to_string()), true),
+      "{origin}"
+    );
+  }
+
+  // The fallback (a 404 here) answers the same origins.
+  assert_eq!(
+    cors_get(&ord, "/no-such-route", Some("https://cat21.space")),
+    (Some("https://cat21.space".to_string()), true)
+  );
+}
+
+#[test]
+fn cors_refuses_other_origins_on_explorer_routes() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  for origin in [
+    "https://evil.example",
+    "null",
+    "http://cat21.space",
+    "https://cat21.space.evil.example",
+    "https://evil-cat21.space",
+    "http://localhost.evil.example",
+    "http://localhost:",
+    "http://localhost:42x",
+    "https://localhost:4200",
+  ] {
+    let (allow_origin, _) = cors_get(&ord, "/status", Some(origin));
+    assert_eq!(allow_origin, None, "{origin}");
+  }
+
+  assert_eq!(cors_get(&ord, "/status", None).0, None);
+}
+
+#[test]
+fn cors_preflight_answers_only_allowed_origins() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  let preflight = |origin: &str| {
+    reqwest::blocking::Client::new()
+      .request(
+        reqwest::Method::OPTIONS,
+        ord.url().join("/outputs").unwrap(),
+      )
+      .header(reqwest::header::ORIGIN, origin)
+      .header(reqwest::header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+      .header(
+        reqwest::header::ACCESS_CONTROL_REQUEST_HEADERS,
+        "content-type",
+      )
+      .send()
+      .unwrap()
+      .headers()
+      .get(reqwest::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+      .map(|value| value.to_str().unwrap().to_string())
+  };
+
+  assert_eq!(
+    preflight("https://cubes.haushoppe.art"),
+    Some("https://cubes.haushoppe.art".to_string())
+  );
+  assert_eq!(preflight("https://evil.example"), None);
+}
+
+#[test]
+fn cors_keeps_any_origin_on_recursive_and_content_routes() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  // A content route answers CORS whether or not the inscription exists.
+  let content = format!("/content/{}i0", "0".repeat(64));
+
+  for path in ["/r/blockheight", "/blockheight", content.as_str()] {
+    for origin in [Some("null"), Some("https://evil.example"), None] {
+      assert_eq!(
+        cors_get(&ord, path, origin).0,
+        Some("*".to_string()),
+        "{path} {origin:?}"
+      );
+    }
+  }
+}
+
+#[test]
+fn cors_without_index_cat21_allows_any_origin() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  assert_eq!(
+    cors_get(&ord, "/status", Some("https://evil.example")).0,
+    Some("*".to_string())
+  );
+}
 // CAT-21 😺 - END

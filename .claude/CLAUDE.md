@@ -21,7 +21,7 @@ Why: CI runs both checks with `--deny warnings` and fails on any warning or form
 - Specifically keep the CAT-21 indexing rationale and the "this differs from upstream ord because..." notes around `// CAT-21 😺 - START` blocks.
 
 Why: the next upstream merge needs to know why a line diverges, and that cannot be reconstructed from the code.
-Ref: workspace `CLAUDE.md` "Keep useful comments (JSDoc AND inline 'why')".
+Ref: workspace `CLAUDE.md` "Keep JSDoc and 'why' comments in every cleanup pass".
 
 ## RULE: Every CAT-21 change is marked and minimal
 
@@ -34,7 +34,7 @@ Why: every changed line is a potential conflict on the next rebase onto upstream
 ## RULE: Keep templates upstream-clean, put display changes in the middleware
 
 - Never add `%% if index_cat21` conditionals to templates for display-only changes; they belong in `cat21_text_layer`.
-- The one exception is `inscription.html`'s traits section, which needs `txid`, `block_hash`, `fee` and `weight`, data only the template can reach.
+- Exceptions, all needing data only the template can reach: `inscription.html`'s traits section (`txid`, `block_hash`, `fee`, `weight`), its Genesis Cat text and `price 21 BTC` row (`self.number == 0`), and the cat-only `preview-cat21.html` template.
 
 ## RULE: Fork management, squash and rebase only
 
@@ -44,7 +44,7 @@ Why: every changed line is a potential conflict on the next rebase onto upstream
 
 ## RULE: Run the server from systemd, never by hand
 
-- Use the unit files in `deploy-ord-dev/`: `ord.service` (`CAP_NET_BIND_SERVICE` for port 80, auto-restart, journald) and `bitcoind.service` (auto-restart).
+- The production unit lives in the private deployment configuration, not in this repo: `--index-sats --index-addresses --index-cat21`, `server --disable-html` on a loopback address behind a tunnel, auto-restart, journald. `deploy/` here holds upstream's stock units and is not what runs.
 - Never start either with `nohup`.
 
 ## RULE: Update the docs that describe the fork when the fork changes
@@ -60,6 +60,7 @@ Why: every changed line is a potential conflict on the next rebase onto upstream
 | `--index-sats` | REQUIRED, sat tracking for ordinal theory |
 | `--index-addresses` | recommended, address lookups |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
+| `server --disable-html` | production: answers only `Accept: application/json`, plus `/cat21/alive` and a Disallow-all `/robots.txt`; everything else gets 406 before any index read (`cat21_html_gate`) |
 
 Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ignores all real inscriptions (it does not even parse tapscript witnesses), checks `nLockTime == 21` on every transaction, creates a fake empty envelope for matches, and uses `first_cat21_height` (block 815855, a start height below the genesis cat at block 824205) instead of `first_inscription_height`.
 
@@ -71,7 +72,8 @@ Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ign
 | `src/settings.rs` | wires the flag through; overrides `first_inscription_height()` when active |
 | `src/chain.rs` | `first_cat21_height()`, block 815855 (scan start; the genesis cat is in block 824205) |
 | `src/index/updater/inscription_updater.rs` | the nLockTime check and fake envelope creation |
-| `src/subcommand/server.rs` | `cat21_text_layer` middleware, `/cat/` and `/cats` routes |
+| `src/subcommand/server.rs` | `cat21_url_rewrite` (inbound `/cat/`, `/cats`), `cat21_text_layer`, the `--disable-html` gate, the `/cat21/alive` route |
+| `src/wallet.rs` | `cat21_decat_json`, the inverse rename for ord's own wallet |
 
 ## Display layer
 
@@ -104,7 +106,7 @@ Caveat: the reverse pass is a blanket substring replace. The forward pass is saf
 
 Once cats appear as inscriptions, ord handles sat assignment (first sat of the first output), transfer tracking, API endpoints (`/inscription/<txid>i0` and `/cat/<txid>i0`), address lookups and database storage.
 
-No extra routes exist: the inbound rewrite maps `/cat/{id}` and `/cats` onto the existing `/inscription/` and `/inscriptions` routes, so the route table is zero-diff with upstream.
+`/cat/{id}` and `/cats` need no routes: the inbound rewrite maps them onto the existing `/inscription/` and `/inscriptions` routes. The one added route is `/cat21/alive`, the liveness endpoint.
 
 ## Documentation
 

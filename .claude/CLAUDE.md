@@ -29,18 +29,18 @@ Ref: workspace `CLAUDE.md` "Keep JSDoc and 'why' comments in every cleanup pass"
 - Add new code alongside existing code. Do not change existing lines where it can be avoided.
 - Touch only what is necessary.
 
-Why: every changed line is a potential conflict on the next rebase onto upstream.
+Why: every changed line is a potential conflict when upstream changes are brought in.
 
 ## RULE: Keep templates upstream-clean, put display changes in the middleware
 
 - Never add `%% if index_cat21` conditionals to templates for display-only changes; they belong in `cat21_text_layer`.
 - Exceptions, all needing data only the template can reach: `inscription.html`'s traits section (`txid`, `block_hash`, `fee`, `weight`), its Genesis Cat text and `price 21 BTC` row (`self.number == 0`), and the cat-only `preview-cat21.html` template.
 
-## RULE: Fork management, squash and rebase only
+## RULE: Fork management
 
+- `index-cat21` is the default branch and takes the place of `main` in the family rules for this repo: commit and push straight to it.
 - **PR #1 stays open permanently.** It documents the full delta against upstream. Never merge it.
-- Squash all changes into a single commit on `index-cat21`. One commit = one diff = an easy rebase.
-- When upstream releases, REBASE `index-cat21` onto `upstream/master` and force push. Never merge; merge commits create clutter.
+- `index-cat21` carries our commits on top of upstream, with no merge commits. Upstream fixes come in by cherry-pick (for example `2d21a837` from ordinals/ord#4553, `7419eef2` adopting ordinals/ord#4571).
 
 ## RULE: Run the server from systemd, never by hand
 

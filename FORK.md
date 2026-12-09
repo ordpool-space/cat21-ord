@@ -77,7 +77,7 @@ With `--index-cat21` the explorer and JSON routes (and the fallback) answer `Acc
 
 - `static/cat21-page.css` — orange theme, Public Pixel font, nav styling
 - `static/cat21-traits.css` + `cat21-traits.js` — trait display on inscription page
-- `static/cat21.js` — cat SVG generation (from ordpool-parser)
+- `static/cat21.js`: cat SVG generation, a vendored ordpool-parser bundle pinned by content: git blob `fedcb60ba0759a6bdb594f16125301cebe2308f2`, SHA-256 `ccff618b24541ca172cbf31e4e3c77333e85a190f6e3559f0d8c60acb6db97dc`. Its output matches ordpool-parser `24b9177cf9aeac915a1bc038160141995d81d05d` (see `docs/cat21-mapping.md`, CAT-10). Replace it only with a bundle built from a named parser sha, and record the new hashes and sha here
 - `static/cat21-logo.svg`, `static/cats.svg`, `static/ordpool-logo.png` — nav icons (middleware swaps `images.svg` → `cats.svg`)
 - `static/preview-cat21.css` — orange background for cat previews
 

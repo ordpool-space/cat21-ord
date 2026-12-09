@@ -4,6 +4,12 @@ Fork of the [ord client](https://github.com/ordinals/ord) that indexes CAT-21 vi
 
 ord is taught to treat `nLockTime=21` transactions as inscriptions. They are not real ones (no `OP_FALSE OP_IF` envelope exists on chain), but ord does not need to know: once they count as inscriptions, sat tracking, transfers and the whole API work unchanged. Approach borrowed from `labitbu/pathologies`.
 
+## RULE: The CAT-21 mapping is binding
+
+- [`docs/cat21-mapping.md`](../docs/cat21-mapping.md) maps the CAT-21 protocol to the code in this repo that indexes and serves it, with the spec, ord and parser versions it was read against.
+- These mappings are binding. Code follows them. Deviations and changes only with the maintainer's explicit yes. Read the mapping before any change in this area.
+- `static/cat21.js` is pinned by content in `FORK.md`; a changed hash without a named parser sha is a defect.
+
 ## RULE: Lint before every commit
 
 ```bash
@@ -60,7 +66,7 @@ Why: every changed line is a potential conflict when upstream changes are brough
 | `--index-sats` | REQUIRED, sat tracking for ordinal theory |
 | `--index-addresses` | recommended, address lookups |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
-| `server --disable-html` | production: answers only `Accept: application/json`, plus `/cat21/alive` and a Disallow-all `/robots.txt`; everything else gets 406 before any index read (`cat21_html_gate`) |
+| `server --disable-html` | production: answers only `Accept: application/json`, plus `/cat21/alive` and a Disallow-all `/robots.txt`; everything else gets 406 before any index read (`cat21_html_gate`). A JSON request still reaches routes that render HTML whatever the Accept unless they are refused by name (`/`, `/clock`, `/parents/`): `/gallery/<id>`, `/collections` and `/satscard` answer HTML to it (recorded deviation CAT-11 in `docs/cat21-mapping.md`) |
 
 Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ignores all real inscriptions (it does not even parse tapscript witnesses), checks `nLockTime == 21` on every transaction, creates a fake empty envelope for matches, and uses `first_cat21_height` (block 815855, a start height below the genesis cat at block 824205) instead of `first_inscription_height`.
 

@@ -10,6 +10,12 @@ ord is taught to treat `nLockTime=21` transactions as inscriptions. They are not
 - These mappings are binding. Code follows them. Deviations and changes only with the maintainer's explicit yes. Read the mapping before any change in this area.
 - `static/cat21.js` is pinned by content in `FORK.md`; a changed hash without a named parser sha is a defect.
 
+## RULE: A cat is never cursed
+
+- CAT-21 has no cursed cats: every cat gets the next positive number, in mint order, without gaps. A bonus cat minted onto a sat that already carries a cat is a normal cat like any other.
+- Curse, vindication and the jubilee height are ord concepts for real inscriptions. They play no part in CAT-21; with `--index-cat21`, nothing curse-related needs to be considered or kept working for cats.
+- Pinned by `tests/cat21.rs` `bonus_cat_on_an_already_catted_sat_gets_the_next_positive_number` (a bonus cat on regtest, far below the jubilee height, is number 1).
+
 ## RULE: Lint before every commit
 
 ```bash

@@ -214,7 +214,12 @@ impl InscriptionUpdater<'_, '_> {
           inscription_id,
           offset,
           origin: Origin::New {
-            cursed: curse.is_some() && !jubilant,
+            // CAT-21 😺 - START
+            // A cat is never cursed: every cat gets the next positive number,
+            // a bonus cat on an already catted sat included. Curses are an ord
+            // concept for real inscriptions and do not apply to cats.
+            cursed: curse.is_some() && !jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
             fee: 0,
             gallery: !inscription.payload.properties().gallery.is_empty(),
             hidden: !index.settings.index_cat21() && inscription.payload.hidden(), // CAT-21 😺: cats are never hidden
@@ -223,7 +228,9 @@ impl InscriptionUpdater<'_, '_> {
             unbound: input_value == 0
               || curse == Some(Curse::UnrecognizedEvenField)
               || inscription.payload.unrecognized_even_field,
-            vindicated: curse.is_some() && jubilant,
+            // CAT-21 😺 - START
+            vindicated: curse.is_some() && jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
             weight: tx.weight().to_wu(),  // CAT-21 😺
             size: tx.total_size() as u64, // CAT-21 😺
           },

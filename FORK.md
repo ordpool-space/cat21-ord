@@ -19,6 +19,8 @@ The `--index-cat21` flag (or `ORD_INDEX_CAT21` env var) activates CAT-21 indexin
 
 When `--index-cat21` is active, `from_transaction()` is bypassed entirely. Instead, the updater checks `nLockTime == 21` directly and creates a fake empty envelope. Real inscriptions are completely ignored — not even parsed.
 
+A cat is never cursed or vindicated: with `--index-cat21` the `cursed` and `vindicated` origins are always false, so every cat takes the next positive number, including a bonus cat minted onto a sat that already carries a cat. ord's curse rules and the jubilee height apply to real inscriptions only.
+
 ### 3. Start height — `src/chain.rs`
 
 `first_cat21_height()` defines block 815855 as the mainnet scan start, so ord skips earlier blocks. It lies below the genesis cat (cat #0, block 824205), which is therefore inside the scanned range.

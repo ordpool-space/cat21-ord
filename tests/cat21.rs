@@ -152,6 +152,45 @@ fn multiple_cat21_transactions_get_sequential_numbers() {
 }
 
 #[test]
+fn bonus_cat_on_an_already_catted_sat_gets_the_next_positive_number() {
+  let core = mockcore::spawn();
+  core.mine_blocks(1);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  // Mint: the cat lands on the first sat of output 0.
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // Move it with nLockTime=21: the move mints a bonus cat onto the first sat
+  // of its output 0, the sat the moved cat rides. Both cats share one sat,
+  // and the chain is far below the regtest jubilee height.
+  let move_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(2, 1, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let number = |txid: Txid| {
+    let response = ord.json_request(format!("/inscription/{}", InscriptionId { txid, index: 0 }));
+    assert_eq!(response.status(), StatusCode::OK);
+    // The cat text layer renames the `reinscription` charm, so read the number
+    // from the raw JSON rather than through `api::Inscription`.
+    serde_json::from_str::<serde_json::Value>(&response.text().unwrap()).unwrap()["number"]
+      .as_i64()
+      .unwrap()
+  };
+
+  assert_eq!(number(mint_txid), 0);
+  assert_eq!(number(move_txid), 1);
+}
+
+#[test]
 fn cat21_inscription_page_shows_cat_heading_in_title() {
   let core = mockcore::spawn();
   core.mine_blocks(1);

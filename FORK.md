@@ -81,6 +81,14 @@ With `--index-cat21` the explorer and JSON routes (and the fallback) answer `Acc
 - `static/cat21-logo.svg`, `static/cats.svg`, `static/ordpool-logo.png` — nav icons (middleware swaps `images.svg` → `cats.svg`)
 - `static/preview-cat21.css` — orange background for cat previews
 
+## Changes Pending Upstream
+
+Commits on `index-cat21` that change stock ord behaviour, independent of `--index-cat21`, and are offered upstream. Drop or replace each one at the next upstream merge, depending on what upstream did.
+
+| Commit | Change | Upstream |
+|---|---|---|
+| `a4661e9f` | `ord wallet offer accept` accepts an outgoing input with several inscriptions when all of them are on the same sat and one was passed to `--inscription`; they are transferred together. Inscriptions on different sats, runes, and a missing satpoint are still refused with the stock errors. | follow-up announced in ordinals/ord#4156, demo PR hans-crypto/ord#5 |
+
 ## Inspiration
 
 Discovered from the Labitbu project (`labitbu/pathologies`), which uses the same fake inscription trick to index WebP images embedded in Taproot control blocks. Their detection parses 4129-byte witness items for a NUMS key. CAT-21 detection checks `nLockTime == 21`.

@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub struct ServerConfig {
   pub accept_offers: bool,
+  pub address_output_limit: Option<usize>, // CAT-21 😺
   pub batch_limit: Option<usize>,
   pub chain: Chain,
   pub csp_origin: Option<String>,

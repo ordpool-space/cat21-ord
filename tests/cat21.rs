@@ -923,14 +923,14 @@ fn address_with_outputs(core: &mockcore::Handle, ord: &TestServer, outputs: usiz
 }
 
 #[test]
-fn address_routes_refuse_an_address_with_more_outputs_than_the_batch_limit() {
+fn address_routes_refuse_an_address_with_more_outputs_than_the_address_output_limit() {
   let core = mockcore::spawn();
   core.mine_blocks(1);
 
   let at_limit = TestServer::spawn_with_server_args(
     &core,
     &["--index-cat21", "--index-addresses"],
-    &["--batch-limit", "2"],
+    &["--address-output-limit", "2"],
   );
 
   let address = address_with_outputs(&core, &at_limit, 2);
@@ -946,7 +946,7 @@ fn address_routes_refuse_an_address_with_more_outputs_than_the_batch_limit() {
   let over_limit = TestServer::spawn_with_server_args(
     &core,
     &["--index-cat21", "--index-addresses"],
-    &["--batch-limit", "1"],
+    &["--address-output-limit", "1"],
   );
 
   for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
@@ -961,17 +961,52 @@ fn address_routes_refuse_an_address_with_more_outputs_than_the_batch_limit() {
 }
 
 #[test]
-fn address_routes_without_index_cat21_ignore_the_batch_limit() {
+fn address_routes_ignore_the_batch_limit() {
   let core = mockcore::spawn();
   core.mine_blocks(1);
 
-  let ord =
-    TestServer::spawn_with_server_args(&core, &["--index-addresses"], &["--batch-limit", "1"]);
+  let ord = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21", "--index-addresses"],
+    &["--batch-limit", "1"],
+  );
 
   let address = address_with_outputs(&core, &ord, 2);
 
   for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
     assert_eq!(ord.json_request(&path).status(), StatusCode::OK, "{path}");
+  }
+}
+
+#[test]
+fn address_output_limit_without_index_cat21_applies_only_when_given() {
+  let core = mockcore::spawn();
+  core.mine_blocks(1);
+
+  let unlimited = TestServer::spawn_with_args(&core, &["--index-addresses"]);
+
+  let address = address_with_outputs(&core, &unlimited, 2);
+
+  for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
+    assert_eq!(
+      unlimited.json_request(&path).status(),
+      StatusCode::OK,
+      "{path}"
+    );
+  }
+
+  let limited = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-addresses"],
+    &["--address-output-limit", "1"],
+  );
+
+  for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
+    assert_eq!(
+      limited.json_request(&path).status(),
+      StatusCode::BAD_REQUEST,
+      "{path}"
+    );
   }
 }
 

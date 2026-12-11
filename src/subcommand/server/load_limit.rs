@@ -6,8 +6,8 @@
 //! without a bound a burst of expensive requests grows the runtime's thread
 //! pool until thread creation fails. This layer bounds that:
 //!
-//! - At most `max_concurrent` requests run at a time. As many again may wait
-//!   for a slot; every request beyond that is refused at once with
+//! - At most `max_concurrent` requests run at a time and at most `max_queued`
+//!   wait for a slot; every request beyond that is refused at once with
 //!   `503 Service Unavailable` and `Retry-After`, so an overloaded server
 //!   answers instead of holding connections open.
 //! - A request not answered within `timeout`, waiting time included, gets
@@ -52,14 +52,14 @@ pub(super) struct LoadLimit {
 }
 
 impl LoadLimit {
-  /// The waiting room is as large as the running set, so the server admits
+  /// `max_queued` defaults to `max_concurrent`, so the server admits
   /// `2 * max_concurrent` requests. cat21-indexer's sync fetches 50 cats in
   /// parallel (`BATCH_SIZE` in its `sync.service.ts`) and stops its pass at
   /// the first failed lookup; on the production host (32 running, 64 admitted)
   /// a whole batch is admitted with room left for other traffic.
-  pub(super) fn new(max_concurrent: usize, timeout: Duration) -> Self {
+  pub(super) fn new(max_concurrent: usize, max_queued: usize, timeout: Duration) -> Self {
     Self {
-      admitted: Arc::new(Semaphore::new(max_concurrent.saturating_mul(2))),
+      admitted: Arc::new(Semaphore::new(max_concurrent.saturating_add(max_queued))),
       running: Arc::new(Semaphore::new(max_concurrent)),
       timeout,
     }

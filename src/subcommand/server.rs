@@ -28,6 +28,7 @@ use {
     axum::AxumAcceptor,
     caches::DirCache,
   },
+  std::num::NonZeroUsize, // CAT-21 😺
   tokio_stream::StreamExt,
   tower_http::{
     compression::CompressionLayer,
@@ -42,12 +43,22 @@ pub use server_config::ServerConfig;
 mod accept_encoding;
 mod accept_json;
 mod error;
+mod load_limit; // CAT-21 😺
 pub mod query;
 mod r;
 mod server_config;
 
 const MEBIBYTE: usize = 1 << 20;
 const PAGE_SIZE: usize = 100;
+
+// CAT-21 😺 - START
+/// Batch limit with `--index-cat21` when `--batch-limit` is not given, the
+/// value the production server runs with. It bounds the item count of
+/// `POST /outputs`, `/inscriptions` and `/missing`, and the number of outputs
+/// `/address/<address>` and `/outputs/<address>` will look up, because both
+/// do the same work per output as a `POST /outputs` batch.
+const CAT21_DEFAULT_BATCH_LIMIT: usize = 1000;
+// CAT-21 😺 - END
 
 enum SpawnConfig {
   Https(AxumAcceptor),
@@ -121,6 +132,16 @@ pub struct Server {
     help = "Disable the HTML explorer. Requests that would render a template get a small static page instead."
   )]
   pub(crate) disable_html: bool,
+  #[arg(
+    long,
+    help = "Run at most <MAX_CONCURRENT_REQUESTS> requests at a time, let as many more wait, and answer 503 to the rest. [default with --index-cat21: twice the available CPU cores]"
+  )]
+  pub(crate) max_concurrent_requests: Option<NonZeroUsize>,
+  #[arg(
+    long,
+    help = "Answer 504 to a request that is not finished within <REQUEST_TIMEOUT>, waiting time included. [default with --index-cat21: 10s]"
+  )]
+  pub(crate) request_timeout: Option<humantime::Duration>,
   // CAT-21 😺 - END
   #[arg(
     long,
@@ -201,7 +222,13 @@ impl Server {
 
       let server_config = Arc::new(ServerConfig {
         accept_offers: self.accept_offers,
-        batch_limit: self.batch_limit.or(settings.batch_limit()),
+        // CAT-21 😺: with --index-cat21 the batch limit defaults to
+        // CAT21_DEFAULT_BATCH_LIMIT instead of none, because it also bounds
+        // /address and /outputs/<address>.
+        batch_limit: self
+          .batch_limit
+          .or(settings.batch_limit())
+          .or(settings.index_cat21().then_some(CAT21_DEFAULT_BATCH_LIMIT)),
         chain: settings.chain(),
         csp_origin: self.csp_origin.clone(),
         index_cat21: settings.index_cat21(), // CAT-21 😺
@@ -418,6 +445,17 @@ impl Server {
         Router::new()
           .fallback_service(router)
           .layer(axum::middleware::from_fn(Self::cat21_html_gate))
+      } else {
+        router
+      };
+
+      // Outermost of all, so the concurrency limit and the timeout cover
+      // every request, whatever the layers below do with it.
+      let router = if let Some(load_limit) = self.cat21_load_limit(server_config.index_cat21) {
+        router.layer(axum::middleware::from_fn_with_state(
+          load_limit,
+          load_limit::load_limit,
+        ))
       } else {
         router
       };
@@ -641,6 +679,72 @@ impl Server {
   }
 
   // CAT-21 😺 - START
+  /// The load limit to put in front of the router. With `--index-cat21` it is
+  /// always on, with defaults for the flags not given; without it, only when
+  /// one of the two flags is given, so stock ord keeps its unbounded server.
+  fn cat21_load_limit(&self, index_cat21: bool) -> Option<load_limit::LoadLimit> {
+    if !index_cat21 && self.max_concurrent_requests.is_none() && self.request_timeout.is_none() {
+      return None;
+    }
+
+    Some(load_limit::LoadLimit::new(
+      self.max_concurrent_requests.map_or_else(
+        load_limit::cat21_default_max_concurrent_requests,
+        NonZeroUsize::get,
+      ),
+      self
+        .request_timeout
+        .map_or(load_limit::CAT21_DEFAULT_REQUEST_TIMEOUT, Into::into),
+    ))
+  }
+
+  /// With `--index-cat21`, refuses an address with more outputs than the
+  /// batch limit before any of them is read: `/address/<address>` and
+  /// `/outputs/<address>` look up sat ranges, inscriptions and runes for every
+  /// output, the same work as a `POST /outputs` batch of that size. Counting
+  /// is a single read of the multimap's value count.
+  fn cat21_check_address_outputs(
+    server_config: &ServerConfig,
+    index: &Index,
+    address: &Address,
+  ) -> ServerResult<()> {
+    if !server_config.index_cat21 || !index.has_address_index() {
+      return Ok(());
+    }
+
+    let Some(limit) = server_config.batch_limit else {
+      return Ok(());
+    };
+
+    let count = index.get_address_output_count(address)?;
+
+    if count > u64::try_from(limit).unwrap_or(u64::MAX) {
+      return Err(ServerError::BadRequest(format!(
+        "address {address} has {count} outputs, more than the limit of {limit} per request"
+      )));
+    }
+
+    Ok(())
+  }
+
+  /// With `--index-cat21`, refuses the null and the unbound outpoint on the
+  /// single-output routes. They collect every lost sat range of the chain,
+  /// so their answer grows with the chain; upstream ord already refuses them
+  /// in `POST /outputs` for the same reason (ordinals/ord#4570, #4571).
+  fn cat21_check_queryable_outpoint(
+    server_config: &ServerConfig,
+    outpoint: OutPoint,
+  ) -> ServerResult<()> {
+    if server_config.index_cat21 && (outpoint == OutPoint::null() || outpoint == unbound_outpoint())
+    {
+      return Err(ServerError::BadRequest(format!(
+        "outpoint {outpoint} may not be queried"
+      )));
+    }
+
+    Ok(())
+  }
+
   fn cors_layer(allow_origin: AllowOrigin) -> CorsLayer {
     CorsLayer::new()
       .allow_methods([http::Method::GET, http::Method::POST])
@@ -1256,6 +1360,8 @@ impl Server {
     AcceptJson(accept_json): AcceptJson,
   ) -> ServerResult {
     task::block_in_place(|| {
+      Self::cat21_check_queryable_outpoint(&server_config, outpoint)?; // CAT-21 😺
+
       let (output_info, txout) = index
         .get_output_info(outpoint)?
         .ok_or_not_found(|| format!("output {outpoint}"))?;
@@ -1377,6 +1483,8 @@ impl Server {
       let address = address
         .require_network(server_config.chain.network())
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
+
+      Self::cat21_check_address_outputs(&server_config, &index, &address)?; // CAT-21 😺
 
       let outputs = index.get_address_info(&address)?;
 
@@ -1634,6 +1742,8 @@ impl Server {
       let address = address
         .require_network(server_config.chain.network())
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
+
+      Self::cat21_check_address_outputs(&server_config, &index, &address)?; // CAT-21 😺
 
       let Some(info) = Self::address_info(&index, &address)? else {
         return Err(ServerError::NotFound(
@@ -9950,7 +10060,59 @@ next
 // CAT-21 😺 - START
 #[cfg(test)]
 mod cat21_tests {
-  use super::Server;
+  use {super::Server, clap::Parser, std::time::Duration};
+
+  fn load_limits(args: &[&str], index_cat21: bool) -> Option<(usize, usize, Duration)> {
+    Server::try_parse_from(std::iter::once("server").chain(args.iter().copied()))
+      .unwrap()
+      .cat21_load_limit(index_cat21)
+      .map(|limit| limit.limits())
+  }
+
+  #[test]
+  fn load_limit_is_off_without_index_cat21_and_without_flags() {
+    assert_eq!(load_limits(&[], false), None);
+  }
+
+  #[test]
+  fn load_limit_defaults_with_index_cat21() {
+    let cores = std::thread::available_parallelism().unwrap().get();
+    assert_eq!(
+      load_limits(&[], true),
+      Some((2 * cores, 4 * cores, Duration::from_secs(10)))
+    );
+  }
+
+  #[test]
+  fn load_limit_flags_override_the_defaults() {
+    let cores = std::thread::available_parallelism().unwrap().get();
+
+    assert_eq!(
+      load_limits(&["--max-concurrent-requests", "3"], false),
+      Some((3, 6, Duration::from_secs(10)))
+    );
+    assert_eq!(
+      load_limits(&["--request-timeout", "2s"], false),
+      Some((2 * cores, 4 * cores, Duration::from_secs(2)))
+    );
+    assert_eq!(
+      load_limits(
+        &[
+          "--max-concurrent-requests",
+          "5",
+          "--request-timeout",
+          "500ms"
+        ],
+        true
+      ),
+      Some((5, 10, Duration::from_millis(500)))
+    );
+  }
+
+  #[test]
+  fn max_concurrent_requests_must_be_positive() {
+    assert!(Server::try_parse_from(["server", "--max-concurrent-requests", "0"]).is_err());
+  }
 
   const PLACEHOLDER: &str = "i_n_s_c_r_i_p_t_i_o_n";
 

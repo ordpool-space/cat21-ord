@@ -72,6 +72,9 @@ Why: every changed line is a potential conflict when upstream changes are brough
 | `--index-sats` | REQUIRED, sat tracking for ordinal theory |
 | `--index-addresses` | recommended, address lookups |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
+| `server --max-concurrent-requests <N>` | optional. Default with `--index-cat21`: twice the CPU cores; as many again may wait, the rest get 503 with `Retry-After` |
+| `server --request-timeout <DURATION>` | optional. Default with `--index-cat21`: 10s; a request not answered in time gets 504 |
+| `server --batch-limit <N>` | optional. Default with `--index-cat21`: 1000; also refuses `/address` and `/outputs/<address>` for an address with more outputs |
 | `server --disable-html` | production: answers only `Accept: application/json`, plus `/cat21/alive` and a Disallow-all `/robots.txt`; everything else gets 406 before any index read (`cat21_html_gate`). A JSON request still reaches routes that render HTML whatever the Accept unless they are refused by name (`/`, `/clock`, `/parents/`): `/gallery/<id>`, `/collections` and `/satscard` answer HTML to it (recorded deviation CAT-11 in `docs/cat21-mapping.md`) |
 
 Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ignores all real inscriptions (it does not even parse tapscript witnesses), checks `nLockTime == 21` on every transaction, creates a fake empty envelope for matches, and uses `first_cat21_height` (block 815855, a start height below the genesis cat at block 824205) instead of `first_inscription_height`.
@@ -84,7 +87,8 @@ Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ign
 | `src/settings.rs` | wires the flag through; overrides `first_inscription_height()` when active |
 | `src/chain.rs` | `first_cat21_height()`, block 815855 (scan start; the genesis cat is in block 824205) |
 | `src/index/updater/inscription_updater.rs` | the nLockTime check and fake envelope creation |
-| `src/subcommand/server.rs` | `cat21_url_rewrite` (inbound `/cat/`, `/cats`), `cat21_text_layer`, the `--disable-html` gate, the `/cat21/alive` route |
+| `src/subcommand/server.rs` | `cat21_url_rewrite` (inbound `/cat/`, `/cats`), `cat21_text_layer`, the `--disable-html` gate, the `/cat21/alive` route, the address output cap and the null/unbound outpoint refusal |
+| `src/subcommand/server/load_limit.rs` | concurrency limit and request timeout, the outermost layer (see `FORK.md`, Load limits) |
 | `src/wallet.rs` | `cat21_decat_json`, the inverse rename for ord's own wallet |
 
 ## Display layer

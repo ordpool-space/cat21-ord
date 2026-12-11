@@ -631,10 +631,13 @@ pub(super) async fn undelegated_content(
 }
 
 pub(super) async fn utxo(
+  Extension(server_config): Extension<Arc<ServerConfig>>, // CAT-21 😺
   Extension(index): Extension<Arc<Index>>,
   Path(outpoint): Path<OutPoint>,
 ) -> ServerResult {
   task::block_in_place(|| {
+    Server::cat21_check_queryable_outpoint(&server_config, outpoint)?; // CAT-21 😺
+
     Ok(
       Json(
         index

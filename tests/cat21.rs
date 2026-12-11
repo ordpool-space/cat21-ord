@@ -896,4 +896,320 @@ fn cors_without_index_cat21_allows_any_origin() {
     Some("*".to_string())
   );
 }
+
+// -- load limits: address output cap, null outpoint, batch limit default,
+// -- concurrency limit and request timeout
+
+/// A regtest address holding `outputs` outputs, read from the first output's
+/// JSON (mockcore pays every output of a template to the same script).
+fn address_with_outputs(core: &mockcore::Handle, ord: &TestServer, outputs: usize) -> String {
+  let txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    outputs,
+    ..default()
+  });
+
+  core.mine_blocks(1);
+
+  let output: api::Output = serde_json::from_str(
+    &ord
+      .json_request(format!("/output/{txid}:0"))
+      .text()
+      .unwrap(),
+  )
+  .unwrap();
+
+  output.address.unwrap().assume_checked().to_string()
+}
+
+#[test]
+fn address_routes_refuse_an_address_with_more_outputs_than_the_batch_limit() {
+  let core = mockcore::spawn();
+  core.mine_blocks(1);
+
+  let at_limit = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21", "--index-addresses"],
+    &["--batch-limit", "2"],
+  );
+
+  let address = address_with_outputs(&core, &at_limit, 2);
+
+  for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
+    assert_eq!(
+      at_limit.json_request(&path).status(),
+      StatusCode::OK,
+      "{path}"
+    );
+  }
+
+  let over_limit = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21", "--index-addresses"],
+    &["--batch-limit", "1"],
+  );
+
+  for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
+    let response = over_limit.json_request(&path);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+    assert_eq!(
+      response.text().unwrap(),
+      format!("address {address} has 2 outputs, more than the limit of 1 per request"),
+      "{path}"
+    );
+  }
+}
+
+#[test]
+fn address_routes_without_index_cat21_ignore_the_batch_limit() {
+  let core = mockcore::spawn();
+  core.mine_blocks(1);
+
+  let ord =
+    TestServer::spawn_with_server_args(&core, &["--index-addresses"], &["--batch-limit", "1"]);
+
+  let address = address_with_outputs(&core, &ord, 2);
+
+  for path in [format!("/address/{address}"), format!("/outputs/{address}")] {
+    assert_eq!(ord.json_request(&path).status(), StatusCode::OK, "{path}");
+  }
+}
+
+#[test]
+fn null_and_unbound_outpoints_are_refused_on_single_output_routes() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-sats"]);
+
+  for outpoint in [
+    format!("{}:4294967295", "0".repeat(64)),
+    format!("{}:0", "0".repeat(64)),
+  ] {
+    for path in [format!("/output/{outpoint}"), format!("/r/utxo/{outpoint}")] {
+      let response = ord.json_request(&path);
+      assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+      assert_eq!(
+        response.text().unwrap(),
+        format!("outpoint {outpoint} may not be queried"),
+        "{path}"
+      );
+    }
+  }
+}
+
+#[test]
+fn null_outpoint_without_index_cat21_is_answered() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-sats"]);
+
+  let response = ord.json_request(format!("/output/{}:4294967295", "0".repeat(64)));
+  assert_eq!(response.status(), StatusCode::OK);
+}
+
+fn post_outputs(ord: &TestServer, count: usize) -> reqwest::blocking::Response {
+  let outpoints = vec![format!("{}:0", "1".repeat(64)); count];
+
+  reqwest::blocking::Client::new()
+    .post(ord.url().join("/outputs").unwrap())
+    .header(reqwest::header::ACCEPT, "application/json")
+    .json(&outpoints)
+    .send()
+    .unwrap()
+}
+
+#[test]
+fn batch_limit_defaults_to_1000_with_index_cat21() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21"]);
+
+  let response = post_outputs(&ord, 1001);
+  assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+  assert_eq!(
+    response.text().unwrap(),
+    "request for 1001 items exceeds batch limit of 1000"
+  );
+
+  // At the limit the batch is looked up, and the unknown outpoint is a 404.
+  assert_eq!(post_outputs(&ord, 1000).status(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn batch_limit_without_index_cat21_has_no_default() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  assert_eq!(post_outputs(&ord, 1001).status(), StatusCode::NOT_FOUND);
+}
+
+/// A request that stays in flight for as long as the test holds the returned
+/// stream: `/content/<id>` for an inscription the index does not have is
+/// passed to `--proxy`, a listener that accepts and never answers. Dropping
+/// the stream ends the proxied request, and with it the handler.
+struct StalledRequest {
+  listener: TcpListener,
+  path: String,
+}
+
+impl StalledRequest {
+  fn new() -> Self {
+    Self {
+      listener: TcpListener::bind("127.0.0.1:0").unwrap(),
+      path: format!("/content/{}i0", "1".repeat(64)),
+    }
+  }
+
+  fn proxy(&self) -> String {
+    format!("http://{}/", self.listener.local_addr().unwrap())
+  }
+
+  /// Starts the request and returns once the handler is inside the proxy
+  /// call, holding a running slot.
+  fn start(
+    &self,
+    ord: &TestServer,
+  ) -> (
+    thread::JoinHandle<(StatusCode, String)>,
+    std::net::TcpStream,
+  ) {
+    let url = ord.url().join(&self.path).unwrap();
+    let handle = thread::spawn(move || {
+      let response = reqwest::blocking::get(url).unwrap();
+      let status = response.status();
+      (status, response.text().unwrap())
+    });
+    let (stream, _) = self.listener.accept().unwrap();
+    (handle, stream)
+  }
+}
+
+/// Status, `Retry-After` and body of a GET that skips `json_request`'s index
+/// sync, because the sync request would itself pass the load limit.
+fn get_unsynced(ord: &TestServer, path: &str) -> (StatusCode, Option<String>, String) {
+  let response = reqwest::blocking::get(ord.url().join(path).unwrap()).unwrap();
+  let status = response.status();
+  let retry_after = response
+    .headers()
+    .get(reqwest::header::RETRY_AFTER)
+    .map(|value| value.to_str().unwrap().to_string());
+  (status, retry_after, response.text().unwrap())
+}
+
+#[test]
+fn requests_beyond_the_running_and_waiting_slots_get_503_with_retry_after() {
+  let core = mockcore::spawn();
+  let stalled = StalledRequest::new();
+  let ord = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21"],
+    &[
+      "--proxy",
+      &stalled.proxy(),
+      "--max-concurrent-requests",
+      "1",
+      "--request-timeout",
+      "30s",
+    ],
+  );
+
+  // One request runs, one slot is left in the waiting room.
+  let (running, stream) = stalled.start(&ord);
+
+  // Of two more requests, one takes the waiting slot and the other is
+  // refused at once. Which one is up to the scheduler, so the first answer to
+  // arrive is the refusal: the waiting one cannot finish while the stalled
+  // request holds the only running slot.
+  let (tx, rx) = std::sync::mpsc::channel();
+  for _ in 0..2 {
+    let tx = tx.clone();
+    let url = ord.url().join("/blockcount").unwrap();
+    thread::spawn(move || {
+      let response = reqwest::blocking::get(url).unwrap();
+      let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .map(|value| value.to_str().unwrap().to_string());
+      let access_control = response
+        .headers()
+        .get(reqwest::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        .map(|value| value.to_str().unwrap().to_string());
+      tx.send((
+        response.status(),
+        retry_after,
+        access_control,
+        response.text().unwrap(),
+      ))
+      .unwrap();
+    });
+  }
+
+  assert_eq!(
+    rx.recv().unwrap(),
+    (
+      StatusCode::SERVICE_UNAVAILABLE,
+      Some("30".to_string()),
+      Some("*".to_string()),
+      "server busy, retry later".to_string()
+    )
+  );
+
+  // Ending the stalled request frees the running slot for the waiting one.
+  drop(stream);
+
+  let (status, retry_after, _, _) = rx.recv().unwrap();
+  assert_eq!((status, retry_after), (StatusCode::OK, None));
+
+  assert_ne!(running.join().unwrap().0, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[test]
+fn a_request_past_the_timeout_gets_504_and_its_work_keeps_its_slot() {
+  let core = mockcore::spawn();
+  let stalled = StalledRequest::new();
+  let ord = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21"],
+    &[
+      "--proxy",
+      &stalled.proxy(),
+      "--max-concurrent-requests",
+      "1",
+      "--request-timeout",
+      "1s",
+    ],
+  );
+
+  // The handler is stuck in a synchronous proxy call that no timeout can
+  // interrupt; its client still gets the 504.
+  let (running, stream) = stalled.start(&ord);
+  assert_eq!(
+    running.join().unwrap(),
+    (StatusCode::GATEWAY_TIMEOUT, "request timed out".to_string())
+  );
+
+  // The stuck work still holds the only running slot, so a cheap request
+  // waits and times out too, instead of running beside it.
+  assert_eq!(
+    get_unsynced(&ord, "/blockcount"),
+    (
+      StatusCode::GATEWAY_TIMEOUT,
+      None,
+      "request timed out".to_string()
+    )
+  );
+
+  // A request that timed out while waiting gave its waiting slot back: the
+  // next one waits again (504) instead of being refused (503).
+  assert_eq!(
+    get_unsynced(&ord, "/blockcount"),
+    (
+      StatusCode::GATEWAY_TIMEOUT,
+      None,
+      "request timed out".to_string()
+    )
+  );
+
+  // Once the stuck work ends, the slot is free again.
+  drop(stream);
+
+  assert_eq!(get_unsynced(&ord, "/blockcount").0, StatusCode::OK);
+}
 // CAT-21 😺 - END

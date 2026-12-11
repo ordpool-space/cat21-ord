@@ -70,6 +70,17 @@ The terminology replacement also applies to JSON responses (`application/json`).
 
 With `--index-cat21` the explorer and JSON routes (and the fallback) answer `Access-Control-Allow-Origin` only for `https://ordpool.space`, `https://cat21.space`, `https://cubes.haushoppe.art`, and `http://localhost` / `http://127.0.0.1` on any port (`cat21_cors_origin_allowed`), with `Vary: Origin`. Any other origin, `null` included, gets no header. The recursive routes (`/r/*`, `/blockhash`, `/blockheight`, `/blocktime`, `/cat21/alive`) and the proxiable content routes (`/content`, `/r/inscription`, ...) keep `*`: inscriptions run in sandboxed iframes whose requests carry `Origin: null`, and allowing `null` is the same as allowing everyone. Without the flag every route answers `*`, as upstream does.
 
+### Load limits
+
+With `--index-cat21` the server bounds its own load (`src/subcommand/server/load_limit.rs`, `src/subcommand/server.rs`). Without the flag nothing changes, except that `--max-concurrent-requests` or `--request-timeout`, when given, switch the load limit on.
+
+- **Concurrency limit**: at most `--max-concurrent-requests` requests run at a time (default twice the CPU cores the process may use), as many again may wait for a slot, and every request beyond that gets `503` with `Retry-After` at once. ord reads its index synchronously inside `block_in_place`, so every running request holds a thread; the second slot per core keeps the cores busy while reads wait on disk. The waiting room lets cat21-indexer's sync, which fetches 50 cats in parallel and stops at the first failed lookup, through as a whole batch.
+- **Timeout**: a request not answered within `--request-timeout` (default 10 s, waiting time included) gets `504`. cat21-indexer aborts its ord requests after 30 s, so it reads a status instead of an aborted connection. The handler runs in its own task, because tower's `Timeout` cannot preempt a handler inside `block_in_place`. Work that is already running finishes in the background and keeps its slot, so a 504 does not open room for more concurrent work.
+- The 503 and the 504 carry `Access-Control-Allow-Origin: *`, so a browser page can read the status.
+- **Batch limit default**: `--batch-limit` defaults to 1000, the value the production server runs with.
+- **Addresses**: `/address/<address>` and `/outputs/<address>` answer `400` when the address has more outputs than the batch limit, counted before any output is read. Both routes do the same work per output as a `POST /outputs` batch.
+- **Null and unbound outpoint**: `/output/<outpoint>` and `/r/utxo/<outpoint>` answer `400` for them. They collect every lost sat range of the chain; upstream ord already refuses them in `POST /outputs` (ordinals/ord#4571).
+
 ### Cat Preview + Traits
 
 - **Preview**: `PreviewCat21Html` renders the cat SVG client-side via `cat21.js`, using `SHA256(txId + blockHash)` and fee rate

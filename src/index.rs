@@ -2568,6 +2568,21 @@ impl Index {
       .map(Some)
   }
 
+  // CAT-21 😺 - START
+  /// The number of outputs `get_address_info` would return, read from the
+  /// multimap's value count without loading the outputs.
+  pub fn get_address_output_count(&self, address: &Address) -> Result<u64> {
+    Ok(
+      self
+        .database
+        .begin_read()?
+        .open_multimap_table(SCRIPT_PUBKEY_TO_OUTPOINT)?
+        .get(address.script_pubkey().as_bytes())?
+        .len(),
+    )
+  }
+  // CAT-21 😺 - END
+
   pub fn get_address_info(&self, address: &Address) -> Result<Vec<OutPoint>> {
     self
       .database

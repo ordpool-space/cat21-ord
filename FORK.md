@@ -87,7 +87,7 @@ With `--index-cat21` the explorer and JSON routes (and the fallback) answer `Acc
 
 Commits on `index-cat21` that change stock ord behaviour, independent of `--index-cat21`, and are offered upstream. Drop or replace each one at the next upstream merge, depending on what upstream did.
 
-The ord binary deployed on the production server is built from a commit before `a4661e9f`. The change touches `ord wallet offer accept` only, which the production server does not run, so it arrives with the next regular rebuild.
+The ord binary on the production server contains `a4661e9f`. The change touches `ord wallet offer accept` only, which the production server does not run, so the index and the server's answers are unaffected by it.
 
 | Commit | Change | Upstream |
 |---|---|---|

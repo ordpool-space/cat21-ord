@@ -8,10 +8,10 @@ use {
   crate::templates::{
     AddressHtml, BlockHtml, BlocksHtml, ChildrenHtml, ClockSvg, CollectionsHtml, GalleriesHtml,
     GalleryHtml, HomeHtml, InputHtml, InscriptionHtml, InscriptionsBlockHtml, InscriptionsHtml,
-    ItemHtml, OutputHtml, PageContent, PageHtml, ParentsHtml, PreviewAudioHtml, PreviewCodeHtml,
-    PreviewFontHtml, PreviewImageHtml, PreviewMarkdownHtml, PreviewModelHtml, PreviewPdfHtml,
-    PreviewTextHtml, PreviewUnknownHtml, PreviewVideoHtml, RareTxt, RuneHtml, RuneNotFoundHtml,
-    RunesHtml, SatHtml, SatscardHtml, TransactionHtml,
+    ItemHtml, OutputHtml, PageContent, PageHtml, ParentsHtml, PreviewAudioHtml, PreviewCat21Html,
+    PreviewCodeHtml, PreviewFontHtml, PreviewImageHtml, PreviewMarkdownHtml, PreviewModelHtml,
+    PreviewPdfHtml, PreviewTextHtml, PreviewUnknownHtml, PreviewVideoHtml, RareTxt, RuneHtml,
+    RuneNotFoundHtml, RunesHtml, SatHtml, SatscardHtml, TransactionHtml,
   },
   axum::{
     Router,
@@ -28,10 +28,11 @@ use {
     axum::AxumAcceptor,
     caches::DirCache,
   },
+  std::num::NonZeroUsize, // CAT-21 😺
   tokio_stream::StreamExt,
   tower_http::{
     compression::CompressionLayer,
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     set_header::SetResponseHeaderLayer,
     validate_request::ValidateRequestHeaderLayer,
   },
@@ -42,12 +43,32 @@ pub use server_config::ServerConfig;
 mod accept_encoding;
 mod accept_json;
 mod error;
+mod load_limit; // CAT-21 😺
 pub mod query;
 mod r;
 mod server_config;
 
 const MEBIBYTE: usize = 1 << 20;
 const PAGE_SIZE: usize = 100;
+
+// CAT-21 😺 - START
+/// Batch limit with `--index-cat21` when `--batch-limit` is not given, the
+/// value the production server runs with. It bounds the item count of
+/// `POST /outputs`, `/inscriptions` and `/missing`.
+const CAT21_DEFAULT_BATCH_LIMIT: usize = 1000;
+
+/// Address output limit with `--index-cat21` when `--address-output-limit` is
+/// not given. Derived from the read cost per output, measured on a release
+/// build with a warm cache: `/address/<address>` takes about 2 µs per output
+/// (index reads only), `/outputs/<address>` about 100 µs, because it asks
+/// Bitcoin Core for every output (`gettxout`). With all running slots taken,
+/// a request gets half a CPU (twice as many slots as cores), so 10,000 outputs
+/// cost about 2 s for `/outputs/<address>`. That leaves half of the 10 s
+/// default timeout for waiting in the queue and the rest of the running half
+/// for index pages that are not in the page cache: about 290 µs per output
+/// for its index reads. 20,000 outputs would leave about 44 µs per output.
+const CAT21_DEFAULT_ADDRESS_OUTPUT_LIMIT: usize = 10_000;
+// CAT-21 😺 - END
 
 enum SpawnConfig {
   Https(AxumAcceptor),
@@ -99,6 +120,11 @@ pub struct Server {
   pub(crate) acme_domain: Vec<String>,
   #[arg(
     long,
+    help = "Reject JSON API batch requests for more than <BATCH_LIMIT> items."
+  )]
+  pub(crate) batch_limit: Option<usize>,
+  #[arg(
+    long,
     help = "Use <CSP_ORIGIN> in Content-Security-Policy header. Set this to the public-facing URL of your ord instance."
   )]
   pub(crate) csp_origin: Option<String>,
@@ -109,6 +135,34 @@ pub struct Server {
   pub(crate) decompress: bool,
   #[arg(long, env = "ORD_SERVER_DISABLE_JSON_API", help = "Disable JSON API.")]
   pub(crate) disable_json_api: bool,
+  // CAT-21 😺 - START
+  #[arg(
+    long,
+    env = "ORD_SERVER_DISABLE_HTML",
+    help = "Disable the HTML explorer. Requests that would render a template get a small static page instead."
+  )]
+  pub(crate) disable_html: bool,
+  #[arg(
+    long,
+    help = "Run at most <MAX_CONCURRENT_REQUESTS> requests at a time. [default with --index-cat21: twice the available CPU cores]"
+  )]
+  pub(crate) max_concurrent_requests: Option<NonZeroUsize>,
+  #[arg(
+    long,
+    help = "Let at most <MAX_QUEUED_REQUESTS> requests wait for a running slot and answer 503 with Retry-After to the rest. [default with --index-cat21: the value of --max-concurrent-requests]"
+  )]
+  pub(crate) max_queued_requests: Option<usize>,
+  #[arg(
+    long,
+    help = "Answer 400 to /address/<ADDRESS> and /outputs/<ADDRESS> for an address with more than <ADDRESS_OUTPUT_LIMIT> outputs. [default with --index-cat21: 10000]"
+  )]
+  pub(crate) address_output_limit: Option<usize>,
+  #[arg(
+    long,
+    help = "Answer 504 to a request that is not finished within <REQUEST_TIMEOUT>, waiting time included. [default with --index-cat21: 10s]"
+  )]
+  pub(crate) request_timeout: Option<humantime::Duration>,
+  // CAT-21 😺 - END
   #[arg(
     long,
     help = "Listen on <HTTP_PORT> for incoming HTTP requests. [default: 80]"
@@ -188,8 +242,16 @@ impl Server {
 
       let server_config = Arc::new(ServerConfig {
         accept_offers: self.accept_offers,
+        // CAT-21 😺: with --index-cat21 the batch limit defaults to
+        // CAT21_DEFAULT_BATCH_LIMIT instead of none.
+        batch_limit: self
+          .batch_limit
+          .or(settings.batch_limit())
+          .or(settings.index_cat21().then_some(CAT21_DEFAULT_BATCH_LIMIT)),
         chain: settings.chain(),
         csp_origin: self.csp_origin.clone(),
+        index_cat21: settings.index_cat21(), // CAT-21 😺
+        address_output_limit: self.cat21_address_output_limit(settings.index_cat21()), // CAT-21 😺
         decompress: self.decompress,
         domain: acme_domains.first().cloned(),
         index_sats: index.has_sat_index(),
@@ -279,12 +341,27 @@ impl Server {
         .route("/tx/{txid}", get(Self::transaction))
         .route("/update", get(Self::update));
 
+      // CAT-21 😺 - START
+      // The explorer and JSON routes answer CORS for our own sites only (see
+      // `cat21_cors_origin_allowed`), so the fallback is attached here, inside
+      // that layer. The recursive and content routes below keep `*`.
+      let router =
+        router
+          .fallback(Self::fallback)
+          .layer(Self::cors_layer(if server_config.index_cat21 {
+            AllowOrigin::predicate(Self::cat21_cors_origin_allowed)
+          } else {
+            AllowOrigin::from(Any)
+          }));
+      // CAT-21 😺 - END
+
       // recursive endpoints
-      let router = router
+      let recursive_routes = Router::new()
         .route("/blockhash", get(r::blockhash_string))
         .route("/blockhash/{height}", get(r::block_hash_from_height_string))
         .route("/blockheight", get(r::blockheight_string))
         .route("/blocktime", get(r::blocktime_string))
+        .route("/cat21/alive", get(Self::cat21_alive)) // CAT-21 😺
         .route("/r/blockhash", get(r::blockhash))
         .route("/r/blockhash/{height}", get(r::blockhash_at_height))
         .route("/r/blockheight", get(r::blockheight_string))
@@ -336,10 +413,19 @@ impl Server {
         )
         .layer(axum::middleware::from_fn(Self::proxy_layer));
 
-      let router = router.merge(proxiable_routes);
+      // CAT-21 😺 - START
+      // Inscriptions run in sandboxed iframes, whose requests carry
+      // `Origin: null`; allowing `null` is the same as allowing any origin, so
+      // the recursive and content routes answer `*`.
+      let router = router.merge(
+        recursive_routes
+          .merge(proxiable_routes)
+          .layer(Self::cors_layer(AllowOrigin::from(Any))),
+      );
+      // CAT-21 😺 - END
 
       let router = router
-        .fallback(Self::fallback)
+        .layer(axum::middleware::from_fn(Self::cat21_text_layer)) // CAT-21 😺
         .layer(Extension(index))
         .layer(Extension(server_config.clone()))
         .layer(Extension(settings.clone()))
@@ -351,12 +437,6 @@ impl Server {
           header::STRICT_TRANSPORT_SECURITY,
           HeaderValue::from_static("max-age=31536000; includeSubDomains; preload"),
         ))
-        .layer(
-          CorsLayer::new()
-            .allow_methods([http::Method::GET, http::Method::POST])
-            .allow_headers([http::header::CONTENT_TYPE])
-            .allow_origin(Any),
-        )
         .layer(CompressionLayer::new())
         .with_state(server_config.clone());
 
@@ -366,6 +446,40 @@ impl Server {
       } else {
         router
       };
+
+      // CAT-21 😺 - START
+      // Wrap the router so /cat/ and /cats URLs are rewritten to /inscription/ and /inscriptions
+      // BEFORE axum's route matching. Router::layer() runs AFTER matching, so the URL rewrite
+      // must be on an outer Router that delegates to the inner one via fallback_service.
+      let router = if server_config.index_cat21 {
+        Router::new()
+          .fallback_service(router)
+          .layer(axum::middleware::from_fn(Self::cat21_url_rewrite))
+      } else {
+        router
+      };
+
+      // Outermost layer, so a non-JSON request is answered before the URL
+      // rewrite and before route matching.
+      let router = if self.disable_html {
+        Router::new()
+          .fallback_service(router)
+          .layer(axum::middleware::from_fn(Self::cat21_html_gate))
+      } else {
+        router
+      };
+
+      // Outermost of all, so the concurrency limit and the timeout cover
+      // every request, whatever the layers below do with it.
+      let router = if let Some(load_limit) = self.cat21_load_limit(server_config.index_cat21) {
+        router.layer(axum::middleware::from_fn_with_state(
+          load_limit,
+          load_limit::load_limit,
+        ))
+      } else {
+        router
+      };
+      // CAT-21 😺 - END
 
       match (self.http_port(), self.https_port()) {
         (Some(http_port), None) => {
@@ -584,6 +698,122 @@ impl Server {
     Ok(acceptor)
   }
 
+  // CAT-21 😺 - START
+  /// The load limit to put in front of the router. With `--index-cat21` it is
+  /// always on, with defaults for the flags not given; without it, only when
+  /// one of its flags is given, so stock ord keeps its unbounded server.
+  fn cat21_load_limit(&self, index_cat21: bool) -> Option<load_limit::LoadLimit> {
+    if !index_cat21
+      && self.max_concurrent_requests.is_none()
+      && self.max_queued_requests.is_none()
+      && self.request_timeout.is_none()
+    {
+      return None;
+    }
+
+    let max_concurrent = self.max_concurrent_requests.map_or_else(
+      load_limit::cat21_default_max_concurrent_requests,
+      NonZeroUsize::get,
+    );
+
+    Some(load_limit::LoadLimit::new(
+      max_concurrent,
+      self.max_queued_requests.unwrap_or(max_concurrent),
+      self
+        .request_timeout
+        .map_or(load_limit::CAT21_DEFAULT_REQUEST_TIMEOUT, Into::into),
+    ))
+  }
+
+  /// The address output limit: `--address-output-limit`, else with
+  /// `--index-cat21` `CAT21_DEFAULT_ADDRESS_OUTPUT_LIMIT`, else none.
+  fn cat21_address_output_limit(&self, index_cat21: bool) -> Option<usize> {
+    self
+      .address_output_limit
+      .or(index_cat21.then_some(CAT21_DEFAULT_ADDRESS_OUTPUT_LIMIT))
+  }
+
+  /// Refuses an address with more outputs than the address output limit
+  /// before any of them is read: `/address/<address>` and `/outputs/<address>`
+  /// look up every output, so their cost grows with the output count (see
+  /// `CAT21_DEFAULT_ADDRESS_OUTPUT_LIMIT`). Counting is a single read of the
+  /// multimap's value count.
+  fn cat21_check_address_outputs(
+    server_config: &ServerConfig,
+    index: &Index,
+    address: &Address,
+  ) -> ServerResult<()> {
+    let Some(limit) = server_config.address_output_limit else {
+      return Ok(());
+    };
+
+    if !index.has_address_index() {
+      return Ok(());
+    }
+
+    let count = index.get_address_output_count(address)?;
+
+    if count > u64::try_from(limit).unwrap_or(u64::MAX) {
+      return Err(ServerError::BadRequest(format!(
+        "address {address} has {count} outputs, more than the limit of {limit} per request"
+      )));
+    }
+
+    Ok(())
+  }
+
+  /// With `--index-cat21`, refuses the null and the unbound outpoint on the
+  /// single-output routes. They collect every lost sat range of the chain,
+  /// so their answer grows with the chain; upstream ord already refuses them
+  /// in `POST /outputs` for the same reason (ordinals/ord#4570, #4571).
+  fn cat21_check_queryable_outpoint(
+    server_config: &ServerConfig,
+    outpoint: OutPoint,
+  ) -> ServerResult<()> {
+    if server_config.index_cat21 && (outpoint == OutPoint::null() || outpoint == unbound_outpoint())
+    {
+      return Err(ServerError::BadRequest(format!(
+        "outpoint {outpoint} may not be queried"
+      )));
+    }
+
+    Ok(())
+  }
+
+  fn cors_layer(allow_origin: AllowOrigin) -> CorsLayer {
+    CorsLayer::new()
+      .allow_methods([http::Method::GET, http::Method::POST])
+      .allow_headers([http::header::CONTENT_TYPE])
+      .allow_origin(allow_origin)
+  }
+
+  /// The origins whose pages may read the explorer and JSON routes in a
+  /// browser: the family's sites, and local development on any port. Every
+  /// other origin, `null` included, gets no `Access-Control-Allow-Origin`.
+  fn cat21_cors_origin_allowed(origin: &HeaderValue, _: &http::request::Parts) -> bool {
+    const SITES: [&str; 3] = [
+      "https://ordpool.space",
+      "https://cat21.space",
+      "https://cubes.haushoppe.art",
+    ];
+    const LOCAL_HOSTS: [&str; 2] = ["http://localhost", "http://127.0.0.1"];
+
+    let Ok(origin) = origin.to_str() else {
+      return false;
+    };
+
+    SITES.contains(&origin)
+      || LOCAL_HOSTS.iter().any(|host| {
+        origin.strip_prefix(host).is_some_and(|rest| {
+          rest.is_empty()
+            || rest
+              .strip_prefix(':')
+              .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+        })
+      })
+  }
+  // CAT-21 😺 - END
+
   async fn proxy_layer(
     server_config: Extension<Arc<ServerConfig>>,
     request: http::Request<axum::body::Body>,
@@ -619,6 +849,350 @@ impl Server {
 
     Ok(response)
   }
+
+  // CAT-21 😺 - START
+  // Liveness endpoint. External monitoring cannot set request headers below
+  // the paid tier, so this answers JSON regardless of Accept and is the one
+  // path the html gate lets through.
+  //
+  // Both fields are read per request, so a keyword monitor on either is
+  // testing ord rather than the web server. Resolving cat #0 goes through
+  // inscription_info, the same path /cat/0 used, which fetches the mint
+  // transaction from Bitcoin Core — so a stale RPC cookie after a bitcoind
+  // restart fails here instead of silently serving 500s everywhere else.
+  async fn cat21_alive(
+    Extension(index): Extension<Arc<Index>>,
+  ) -> ServerResult<Json<api::Cat21Alive>> {
+    task::block_in_place(|| {
+      let (info, _, _) = index
+        .inscription_info(query::Inscription::Number(0), None)?
+        .ok_or_not_found(|| "cat 0")?;
+
+      Ok(Json(api::Cat21Alive {
+        height: index.block_height()?.ok_or_not_found(|| "blockheight")?.n(),
+        genesis: info.id.to_string(),
+      }))
+    })
+  }
+
+  // Inbound middleware for --disable-html. Sits on the outer Router so it
+  // short-circuits before route matching: nothing reaches a template and
+  // nothing touches the index. 406 mirrors accept_json.rs's refusal of the
+  // opposite case.
+  //
+  // Two exceptions: /cat21/alive (external monitoring cannot send an Accept
+  // header below the paid tier) and /robots.txt (a Disallow-all served even
+  // with HTML off, so robots.txt-respecting crawlers read the disallow and
+  // leave instead of hammering the gate for a 406 they cannot act on).
+  // Everything else is closed, including all of /r/: with --index-cat21 a
+  // cat is an empty envelope, so children, parents, metadata and content
+  // recursion carry nothing.
+  async fn cat21_html_gate(
+    request: http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+  ) -> Response {
+    let path = request.uri().path();
+
+    if path == "/cat21/alive" {
+      return next.run(request).await;
+    }
+
+    if path == "/robots.txt" {
+      return (StatusCode::OK, "User-agent: *\nDisallow: /\n").into_response();
+    }
+
+    // These explorer routes ignore the Accept header and always return HTML
+    // (home `/`, `/clock`, `/parents/<id>` have no AcceptJson branch), so the
+    // `accepts_json` pass-through below would let a JSON-Accept request reach
+    // them and leak the HTML explorer despite --disable-html. Refuse them here,
+    // before any index read. The JSON recursive endpoints are unaffected: they
+    // live under `/r/parents/...`, which does not match `/parents/`.
+    if path == "/" || path == "/clock" || path.starts_with("/parents/") {
+      return (StatusCode::NOT_ACCEPTABLE, "HTML disabled").into_response();
+    }
+
+    let accepts_json = request
+      .headers()
+      .get("accept")
+      .map(|value| value == "application/json")
+      .unwrap_or_default();
+
+    if accepts_json {
+      return next.run(request).await;
+    }
+
+    (StatusCode::NOT_ACCEPTABLE, "HTML disabled").into_response()
+  }
+  // CAT-21 😺 - END
+
+  // Inbound middleware: rewrites /cat/ → /inscription/, /cats → /inscriptions URLs
+  // so upstream routes handle them. Applied via an outer Router wrapping the main one,
+  // ensuring URL rewriting happens BEFORE axum's route matching.
+  async fn cat21_url_rewrite(
+    mut request: http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+  ) -> Response {
+    let path = request.uri().path();
+
+    let new_path = if path == "/cats" || path.starts_with("/cats/") {
+      Some(format!("/inscriptions{}", &path[5..]))
+    } else if path.starts_with("/cat/") {
+      Some(format!("/inscription{}", &path[4..]))
+    } else {
+      None
+    };
+
+    if let Some(new_path) = new_path {
+      let paq = if let Some(q) = request.uri().query() {
+        format!("{new_path}?{q}")
+      } else {
+        new_path
+      };
+      let mut parts = request.uri().clone().into_parts();
+      parts.path_and_query = Some(paq.parse().unwrap());
+      *request.uri_mut() = Uri::from_parts(parts).unwrap();
+    }
+
+    next.run(request).await
+  }
+
+  // Outbound middleware: replaces text in responses so templates stay upstream-clean.
+  // HTML/CSS get full display transformations; JSON only gets terminology renaming.
+  async fn cat21_text_layer(
+    server_config: Extension<Arc<ServerConfig>>,
+    request: http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+  ) -> ServerResult {
+    let response = next.run(request).await;
+
+    if !server_config.index_cat21 {
+      return Ok(response);
+    }
+
+    // Rewrite /inscription/ → /cat/ in redirect Location headers so the
+    // browser URL bar shows /cat/ instead of /inscription/
+    if let Some(location) = response.headers().get(header::LOCATION)
+      && let Ok(loc) = location.to_str()
+      && loc.contains("/inscription")
+    {
+      let new_loc = loc.replace("/inscription", "/cat");
+      if let Ok(val) = HeaderValue::from_str(&new_loc) {
+        let mut response = response;
+        response.headers_mut().insert(header::LOCATION, val);
+        return Ok(response);
+      }
+    }
+
+    let content_type = response
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok())
+      .unwrap_or_default()
+      .to_string();
+
+    let is_html_or_css = content_type.contains("text/html") || content_type.contains("text/css");
+    let is_json = content_type.contains("application/json");
+
+    if !is_html_or_css && !is_json {
+      return Ok(response);
+    }
+
+    let (mut parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, usize::MAX)
+      .await
+      .map_err(|err| anyhow!(err))?;
+
+    let text = String::from_utf8_lossy(&bytes);
+    let text = Self::cat21_transform_text(&text, is_html_or_css);
+
+    // Update Content-Length to match the new body size after text replacement
+    parts
+      .headers
+      .insert(header::CONTENT_LENGTH, HeaderValue::from(text.len()));
+
+    Ok(Response::from_parts(parts, axum::body::Body::from(text)))
+  }
+
+  /// Pure text transformation for the CAT-21 display layer.
+  /// Called by `cat21_text_layer` middleware on every HTML/CSS/JSON response.
+  fn cat21_transform_text(text: &str, is_html_or_css: bool) -> String {
+    // Protect sat name fields from terminology replacement. Sat names are base-26
+    // encoded numbers (e.g. "inscription") — data, not terminology. We temporarily
+    // replace "inscription" with a placeholder inside name fields, do the blanket
+    // replacement, then restore.
+    const PLACEHOLDER: &str = "i_n_s_c_r_i_p_t_i_o_n";
+    let text = Self::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    let text = Self::protect_field(&text, "<dt>name</dt><dd>", "</dd>", PLACEHOLDER);
+    let text = Self::protect_field(&text, "/sat/", "\"", PLACEHOLDER);
+    let text = Self::protect_field(&text, "/sat/", "<", PLACEHOLDER);
+    let text = Self::protect_field(&text, "/sat/", "'", PLACEHOLDER);
+
+    // Terminology: inscription → cat (applies to HTML, CSS, and JSON)
+    let text = text
+      .replace("Inscription", "Cat")
+      .replace("inscription", "cat")
+      .replace(PLACEHOLDER, "inscription");
+
+    // CAT-21 😺: Rename "address" → "current owner" on cat pages only
+    let text = if is_html_or_css && text.contains("<h1>Cat") {
+      text.replace("<dt>address</dt>", "<dt>current owner</dt>")
+    } else {
+      text
+    };
+
+    // HTML/CSS-only transformations
+    let text = if is_html_or_css {
+      text
+        // Hide runes (always 0 in cat21 mode)
+        .replace("<h2>0 Runes</h2>\n", "")
+        // Home page title
+        .replace("<title>Ordinals</title>", "<title>CAT-21</title>")
+        // Nav: superscript + genesis cat link
+        .replace(
+          "Ordinals<sup>beta</sup></a>",
+          "Ordinals<sup>CAT-21</sup></a>\n      <a href=/cat/0 title=\"Genesis Cat #0\"><img class=icon src=/static/cat21-logo.svg></a>",
+        )
+        // Inject cat21 CSS + font preload
+        .replace(
+          "<link rel=stylesheet href=/static/modern-normalize.css>",
+          "<link rel=stylesheet href=/static/modern-normalize.css>\n    <link rel=preload href=/static/public-pixel.woff2 as=font type=font/woff2 crossorigin>\n    <link rel=stylesheet href=/static/cat21-page.css>",
+        )
+        // Override collapse truncation — must load BEFORE index.js to intercept
+        // its resize handler (Public Pixel overflows without 0.8x correction)
+        .replace(
+          "<script src=/static/index.js></script>",
+          "<script src=/static/cat21-collapse.js></script>\n    <script src=/static/index.js></script>",
+        )
+        // Nav: swap gallery icon with cat composite
+        .replace("/static/images.svg", "/static/cats.svg")
+        // Nav: ordpool link
+        .replace(
+          "<a href=https://docs.ordinals.com/ title=handbook>",
+          "<a href=https://ordpool.space title=ordpool><img class=icon src=/static/ordpool-logo.png></a>\n      <a href=https://docs.ordinals.com/ title=handbook>",
+        )
+    } else {
+      text
+    };
+
+    // Transaction page: line break + txid as ordpool link
+    let text = if is_html_or_css {
+      let tag = "<h1>Transaction <span class=monospace>";
+      let end_tag = "</span></h1>";
+      if let Some(start) = text.find(tag) {
+        let tag_end = start + tag.len();
+        if let Some(close) = text[tag_end..].find(end_tag) {
+          let txid = &text[tag_end..tag_end + close];
+          let after = tag_end + close + end_tag.len();
+          format!(
+            "{}<h1>Transaction<br><span class=monospace>{txid}</span><br><a href=https://ordpool.space/tx/{txid}><img class=icon src=/static/ordpool-logo.png> view on ordpool.space</a></h1>{}",
+            &text[..start],
+            &text[after..],
+          )
+        } else {
+          text
+        }
+      } else {
+        text
+      }
+    } else {
+      text
+    };
+
+    // CAT-21 😺: Replace charm emojis with readable text + tooltips (HTML only)
+    if is_html_or_css && text.contains("<dt>charms</dt>") {
+      text
+        .replace(
+          "<span title=coin>🪙</span>",
+          "<span title=\"First sat of a block's coinbase reward\">coin</span>",
+        )
+        .replace(
+          "<span title=uncommon>🌱</span>",
+          "<span title=\"First sat after a subsidy halving\">uncommon</span>",
+        )
+        .replace(
+          "<span title=rare>🧿</span>",
+          "<span title=\"First sat of a difficulty adjustment period\">rare</span>",
+        )
+        .replace(
+          "<span title=epic>🪻</span>",
+          "<span title=\"First sat of a halving epoch\">epic</span>",
+        )
+        .replace(
+          "<span title=legendary>🌝</span>",
+          "<span title=\"First sat of a cycle (6 halvings)\">legendary</span>",
+        )
+        .replace(
+          "<span title=mythic>🎃</span>",
+          "<span title=\"The very first sat ever mined\">mythic</span>",
+        )
+        .replace(
+          "<span title=nineball>\u{39}\u{fe0f}\u{20e3}</span>",
+          "<span title=\"Sat number is a multiple of one billion\">nineball</span>",
+        )
+        .replace(
+          "<span title=palindrome>🦋</span>",
+          "<span title=\"Sat number reads the same forwards and backwards\">palindrome</span>",
+        )
+        .replace(
+          "<span title=burned>🔥</span>",
+          "<span title=\"Sent to an OP_RETURN output (provably unspendable)\">burned</span>",
+        )
+        .replace(
+          "<span title=cursed>👹</span>",
+          "<span title=\"Negative inscription number (legacy edge case)\">cursed</span>",
+        )
+        .replace(
+          "<span title=lost>🤔</span>",
+          "<span title=\"Sat is provably lost (unspendable output)\">lost</span>",
+        )
+        .replace(
+          "<span title=unbound>🔓</span>",
+          "<span title=\"Not bound to any UTXO\">unbound</span>",
+        )
+        .replace(
+          "<span title=vindicated>\u{2764}\u{fe0f}\u{200d}\u{1f525}</span>",
+          "<span title=\"Was cursed, later vindicated by a protocol update\">vindicated</span>",
+        )
+        .replace(
+          "<span title=recat>♻\u{fe0f}</span>",
+          "<span title=\"This sat has multiple cats on it\">multiple cats</span>",
+        )
+    } else {
+      text
+    }
+  }
+
+  /// Finds all values between `prefix` and `suffix` in `text`, and replaces
+  /// "inscription" with `placeholder` inside those values to protect them from
+  /// the blanket terminology replacement.
+  fn protect_field(text: &str, prefix: &str, suffix: &str, placeholder: &str) -> String {
+    let mut result = text.to_string();
+    let mut search_from = 0;
+    while let Some(start) = result[search_from..].find(prefix) {
+      let abs_start = search_from + start;
+      let val_start = abs_start + prefix.len();
+      if let Some(end) = result[val_start..].find(suffix) {
+        let val = &result[val_start..val_start + end];
+        if val.contains("inscription") {
+          let protected = val.replace("inscription", placeholder);
+          result = format!(
+            "{}{}{}{}",
+            &result[..abs_start],
+            prefix,
+            protected,
+            &result[val_start + end..],
+          );
+          search_from = abs_start + prefix.len() + protected.len();
+        } else {
+          search_from = val_start + end;
+        }
+      } else {
+        break;
+      }
+    }
+    result
+  }
+  // CAT-21 😺 - END
 
   fn index_height(index: &Index) -> ServerResult<Height> {
     index.block_height()?.ok_or_not_found(|| "genesis block")
@@ -700,6 +1274,7 @@ impl Server {
         |api::AddressInfo {
            outputs,
            inscriptions,
+           cat_numbers: _, // CAT-21 😺
            sat_balance,
            runes_balances,
          }| AddressHtml {
@@ -766,10 +1341,19 @@ impl Server {
         None
       };
 
+      // CAT-21 😺 - START
+      let cat_numbers = if server_config.index_cat21 {
+        Some(index.get_cat_numbers(&inscriptions)?)
+      } else {
+        None
+      };
+      // CAT-21 😺 - END
+
       Ok(if accept_json {
         Json(api::Sat {
           address: address.map(|address| address.to_string()),
           block: sat.height().0,
+          cat_numbers, // CAT-21 😺
           charms: Charm::charms(charms),
           cycle: sat.cycle(),
           decimal: sat.decimal().to_string(),
@@ -811,6 +1395,8 @@ impl Server {
     AcceptJson(accept_json): AcceptJson,
   ) -> ServerResult {
     task::block_in_place(|| {
+      Self::cat21_check_queryable_outpoint(&server_config, outpoint)?; // CAT-21 😺
+
       let (output_info, txout) = index
         .get_output_info(outpoint)?
         .ok_or_not_found(|| format!("output {outpoint}"))?;
@@ -865,14 +1451,23 @@ impl Server {
   }
 
   async fn outputs(
+    Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
     AcceptJson(accept_json): AcceptJson,
     Json(outputs): Json<Vec<OutPoint>>,
   ) -> ServerResult {
     task::block_in_place(|| {
       Ok(if accept_json {
+        server_config.check_batch_limit(outputs.len())?;
+
         let mut response = Vec::new();
         for outpoint in outputs {
+          if outpoint == OutPoint::null() || outpoint == unbound_outpoint() {
+            return Err(ServerError::BadRequest(format!(
+              "outpoint {outpoint} may not be queried in batch"
+            )));
+          }
+
           let (output_info, _) = index
             .get_output_info(outpoint)?
             .ok_or_not_found(|| format!("output {outpoint}"))?;
@@ -923,6 +1518,8 @@ impl Server {
       let address = address
         .require_network(server_config.chain.network())
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
+
+      Self::cat21_check_address_outputs(&server_config, &index, &address)?; // CAT-21 😺
 
       let outputs = index.get_address_info(&address)?;
 
@@ -1181,6 +1778,8 @@ impl Server {
         .require_network(server_config.chain.network())
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
+      Self::cat21_check_address_outputs(&server_config, &index, &address)?; // CAT-21 😺
+
       let Some(info) = Self::address_info(&index, &address)? else {
         return Err(ServerError::NotFound(
           "this server has no address index".to_string(),
@@ -1194,6 +1793,7 @@ impl Server {
           sat_balance,
           outputs,
           inscriptions,
+          cat_numbers: _, // CAT-21 😺: not needed for HTML (rendered via thumbnails)
           runes_balances,
         } = info;
 
@@ -1224,12 +1824,20 @@ impl Server {
 
     let inscriptions = index.get_inscriptions_for_outputs(&outputs)?;
 
+    // CAT-21 😺 - START: resolve inscription IDs to cat numbers
+    let cat_numbers = inscriptions
+      .as_ref()
+      .map(|ids| index.get_cat_numbers(ids))
+      .transpose()?;
+    // CAT-21 😺 - END
+
     let runes_balances = index.get_aggregated_rune_balances_for_outputs(&outputs)?;
 
     Ok(Some(api::AddressInfo {
       sat_balance,
       outputs,
       inscriptions,
+      cat_numbers, // CAT-21 😺
       runes_balances,
     }))
   }
@@ -1502,6 +2110,11 @@ impl Server {
     Ok(
       Response::builder()
         .header(header::CONTENT_TYPE, mime.as_ref())
+        // CAT-21 😺: static assets are compiled into the binary — cache for 1 year
+        .header(
+          header::CACHE_CONTROL,
+          "public, max-age=31536000, immutable",
+        )
         .body(content.data.into())
         .unwrap(),
     )
@@ -1563,10 +2176,10 @@ impl Server {
         .get_inscription_by_id(inscription_id)?
         .ok_or_not_found(|| format!("inscription {inscription_id}"))?;
 
-      let inscription_number = index
+      let entry = index // CAT-21 😺: keep full entry for fee/height
         .get_inscription_entry(inscription_id)?
-        .ok_or_not_found(|| format!("inscription {inscription_id}"))?
-        .inscription_number;
+        .ok_or_not_found(|| format!("inscription {inscription_id}"))?;
+      let inscription_number = entry.inscription_number;
 
       if let Some(delegate) = inscription.delegate() {
         inscription = index
@@ -1585,6 +2198,28 @@ impl Server {
       }
 
       let content_security_policy = server_config.preview_content_security_policy(media)?;
+
+      // CAT-21 😺 - START
+      if server_config.index_cat21 {
+        let block_hash = index
+          .block_hash(Some(entry.height))?
+          .map(|h| h.to_string())
+          .unwrap_or_default();
+
+        return Ok(
+          (
+            content_security_policy,
+            PreviewCat21Html {
+              txid: inscription_id.txid,
+              block_hash,
+              fee: entry.fee,
+              weight: entry.weight,
+            },
+          )
+            .into_response(),
+        );
+      }
+      // CAT-21 😺 - END
 
       match media {
         Media::Audio => Ok(
@@ -1769,7 +2404,20 @@ impl Server {
 
         let properties = inscription.properties();
 
+        // CAT-21 😺 - START: block_hash needed for cat trait computation
+        let block_hash = if server_config.index_cat21 {
+          index
+            .block_hash(Some(info.height))?
+            .map(|h| h.to_string())
+            .unwrap_or_default()
+        } else {
+          String::new()
+        };
+        let weight = info.weight;
+        // CAT-21 😺 - END
+
         InscriptionHtml {
+          block_hash, // CAT-21 😺
           chain: server_config.chain,
           charms: Charm::Vindicated.unset(info.charms.iter().fold(0, |mut acc, charm| {
             charm.set(&mut acc);
@@ -1780,6 +2428,7 @@ impl Server {
           fee: info.fee,
           height: info.height,
           id: info.id,
+          index_cat21: server_config.index_cat21, // CAT-21 😺
           inscription,
           next: info.next,
           number: info.number,
@@ -1791,6 +2440,9 @@ impl Server {
           sat: info.sat,
           satpoint: info.satpoint,
           timestamp: Utc.timestamp_opt(info.timestamp, 0).unwrap(),
+          weight,                    // CAT-21 😺
+          size: info.size,           // CAT-21 😺
+          minted_by: info.minted_by, // CAT-21 😺
         }
         .page(server_config)
         .into_response()
@@ -1799,12 +2451,15 @@ impl Server {
   }
 
   async fn inscriptions_json(
+    Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
     AcceptJson(accept_json): AcceptJson,
     Json(inscriptions): Json<Vec<InscriptionId>>,
   ) -> ServerResult {
     task::block_in_place(|| {
       Ok(if accept_json {
+        server_config.check_batch_limit(inscriptions.len())?;
+
         let mut response = Vec::new();
         for inscription in inscriptions {
           let query = query::Inscription::Id(inscription);
@@ -1823,12 +2478,15 @@ impl Server {
   }
 
   async fn missing(
+    Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
     AcceptJson(accept_json): AcceptJson,
     Json(inscription_ids): Json<Vec<InscriptionId>>,
   ) -> ServerResult {
     task::block_in_place(|| {
       Ok(if accept_json {
+        server_config.check_batch_limit(inscription_ids.len())?;
+
         Json(index.missing_inscriptions(&inscription_ids)?).into_response()
       } else {
         StatusCode::NOT_FOUND.into_response()
@@ -1895,9 +2553,15 @@ impl Server {
 
       let next = more.then_some(page_index + 1);
 
+      let cat_numbers = if server_config.index_cat21 {
+        Some(index.get_cat_numbers(&galleries)?)
+      } else {
+        None
+      }; // CAT-21 😺
       Ok(if accept_json {
         Json(api::Inscriptions {
           ids: galleries,
+          cat_numbers, // CAT-21 😺
           page_index,
           more,
         })
@@ -2058,9 +2722,24 @@ impl Server {
 
       let next = more.then_some(page_index + 1);
 
+      // CAT-21 😺 - START: "last »" pagination link
+      let last = {
+        let status = index.status(server_config.json_api_enabled)?;
+        let last_page = status.inscriptions.saturating_sub(1) / 100;
+        let last_page = u32::try_from(last_page).unwrap_or(u32::MAX);
+        (last_page > page_index).then_some(last_page)
+      };
+      // CAT-21 😺 - END
+
+      let cat_numbers = if server_config.index_cat21 {
+        Some(index.get_cat_numbers(&inscriptions)?)
+      } else {
+        None
+      }; // CAT-21 😺
       Ok(if accept_json {
         Json(api::Inscriptions {
           ids: inscriptions,
+          cat_numbers, // CAT-21 😺
           page_index,
           more,
         })
@@ -2068,6 +2747,7 @@ impl Server {
       } else {
         InscriptionsHtml {
           inscriptions,
+          last, // CAT-21 😺
           next,
           prev,
         }
@@ -2112,9 +2792,15 @@ impl Server {
         inscriptions.pop();
       }
 
+      let cat_numbers = if server_config.index_cat21 {
+        Some(index.get_cat_numbers(&inscriptions)?)
+      } else {
+        None
+      }; // CAT-21 😺
       Ok(if accept_json {
         Json(api::Inscriptions {
           ids: inscriptions,
+          cat_numbers, // CAT-21 😺
           page_index,
           more,
         })
@@ -2523,6 +3209,25 @@ mod tests {
       assert_eq!(response.status(), StatusCode::OK);
 
       response.json().unwrap()
+    }
+
+    #[track_caller]
+    fn assert_post_json_error(
+      &self,
+      path: impl AsRef<str>,
+      body: &impl Serialize,
+      status: StatusCode,
+      expected_response: &str,
+    ) {
+      let response = reqwest::blocking::Client::new()
+        .post(self.join_url(path.as_ref()))
+        .json(body)
+        .header(header::ACCEPT, "application/json")
+        .send()
+        .unwrap();
+
+      assert_eq!(response.status(), status);
+      assert_eq!(response.text().unwrap(), expected_response);
     }
 
     #[track_caller]
@@ -7403,6 +8108,7 @@ next
     assert_eq!(
       server.get_json::<api::SatInscriptions>("/r/sat/5000000000"),
       api::SatInscriptions {
+        cat_numbers: None, // CAT-21 😺
         ids: Vec::new(),
         page: 0,
         more: false
@@ -9300,4 +10006,375 @@ next
       response.text().unwrap(),
     );
   }
+
+  #[test]
+  fn batch_limit_rejects_oversized_outputs_request() {
+    let server = TestServer::builder()
+      .server_option("--batch-limit", "1")
+      .build();
+
+    server.assert_post_json_error(
+      "outputs",
+      &vec![OutPoint::null(), OutPoint::null()],
+      StatusCode::BAD_REQUEST,
+      "request for 2 items exceeds batch limit of 1",
+    );
+  }
+
+  #[test]
+  fn batch_limit_rejects_oversized_inscriptions_request() {
+    let server = TestServer::builder()
+      .server_option("--batch-limit", "1")
+      .build();
+
+    server.assert_post_json_error(
+      "inscriptions",
+      &vec![inscription_id(1), inscription_id(2)],
+      StatusCode::BAD_REQUEST,
+      "request for 2 items exceeds batch limit of 1",
+    );
+  }
+
+  #[test]
+  fn batch_limit_rejects_oversized_missing_request() {
+    let server = TestServer::builder()
+      .server_option("--batch-limit", "1")
+      .build();
+
+    server.assert_post_json_error(
+      "missing",
+      &vec![inscription_id(1), inscription_id(2)],
+      StatusCode::BAD_REQUEST,
+      "request for 2 items exceeds batch limit of 1",
+    );
+  }
+
+  #[test]
+  fn batch_limit_is_loaded_from_settings() {
+    let server = TestServer::builder().config("batch_limit: 1").build();
+
+    server.assert_post_json_error(
+      "missing",
+      &vec![inscription_id(1), inscription_id(2)],
+      StatusCode::BAD_REQUEST,
+      "request for 2 items exceeds batch limit of 1",
+    );
+  }
+
+  #[test]
+  fn batch_limit_allows_requests_at_limit() {
+    let server = TestServer::builder()
+      .server_option("--batch-limit", "1")
+      .build();
+
+    let result = server.post_json::<Vec<InscriptionId>>("missing", &vec![inscription_id(1)]);
+
+    assert_eq!(result, vec![inscription_id(1)]);
+  }
+
+  #[test]
+  fn outputs_rejects_null_and_unbound_outpoints() {
+    let server = TestServer::new();
+
+    server.assert_post_json_error(
+      "outputs",
+      &vec![OutPoint::null()],
+      StatusCode::BAD_REQUEST,
+      "outpoint 0000000000000000000000000000000000000000000000000000000000000000:4294967295 may not be queried in batch",
+    );
+
+    server.assert_post_json_error(
+      "outputs",
+      &vec![unbound_outpoint()],
+      StatusCode::BAD_REQUEST,
+      "outpoint 0000000000000000000000000000000000000000000000000000000000000000:0 may not be queried in batch",
+    );
+  }
 }
+
+// CAT-21 😺 - START
+#[cfg(test)]
+mod cat21_tests {
+  use {super::Server, clap::Parser, std::time::Duration};
+
+  fn load_limits(args: &[&str], index_cat21: bool) -> Option<(usize, usize, Duration)> {
+    Server::try_parse_from(std::iter::once("server").chain(args.iter().copied()))
+      .unwrap()
+      .cat21_load_limit(index_cat21)
+      .map(|limit| limit.limits())
+  }
+
+  #[test]
+  fn load_limit_is_off_without_index_cat21_and_without_flags() {
+    assert_eq!(load_limits(&[], false), None);
+  }
+
+  #[test]
+  fn load_limit_defaults_with_index_cat21() {
+    let cores = std::thread::available_parallelism().unwrap().get();
+    assert_eq!(
+      load_limits(&[], true),
+      Some((2 * cores, 4 * cores, Duration::from_secs(10)))
+    );
+  }
+
+  #[test]
+  fn load_limit_flags_override_the_defaults() {
+    let cores = std::thread::available_parallelism().unwrap().get();
+
+    assert_eq!(
+      load_limits(&["--max-concurrent-requests", "3"], false),
+      Some((3, 6, Duration::from_secs(10)))
+    );
+    assert_eq!(
+      load_limits(&["--max-queued-requests", "7"], false),
+      Some((2 * cores, 2 * cores + 7, Duration::from_secs(10)))
+    );
+    assert_eq!(
+      load_limits(&["--max-queued-requests", "0"], true),
+      Some((2 * cores, 2 * cores, Duration::from_secs(10)))
+    );
+    assert_eq!(
+      load_limits(&["--request-timeout", "2s"], false),
+      Some((2 * cores, 4 * cores, Duration::from_secs(2)))
+    );
+    assert_eq!(
+      load_limits(
+        &[
+          "--max-concurrent-requests",
+          "5",
+          "--max-queued-requests",
+          "2",
+          "--request-timeout",
+          "500ms"
+        ],
+        true
+      ),
+      Some((5, 7, Duration::from_millis(500)))
+    );
+  }
+
+  fn address_output_limit(args: &[&str], index_cat21: bool) -> Option<usize> {
+    Server::try_parse_from(std::iter::once("server").chain(args.iter().copied()))
+      .unwrap()
+      .cat21_address_output_limit(index_cat21)
+  }
+
+  #[test]
+  fn address_output_limit_defaults_to_10000_with_index_cat21_only() {
+    assert_eq!(address_output_limit(&[], true), Some(10_000));
+    assert_eq!(address_output_limit(&[], false), None);
+    assert_eq!(
+      address_output_limit(&["--address-output-limit", "5"], false),
+      Some(5)
+    );
+    assert_eq!(
+      address_output_limit(&["--address-output-limit", "20000"], true),
+      Some(20_000)
+    );
+  }
+
+  #[test]
+  fn max_concurrent_requests_must_be_positive() {
+    assert!(Server::try_parse_from(["server", "--max-concurrent-requests", "0"]).is_err());
+  }
+
+  const PLACEHOLDER: &str = "i_n_s_c_r_i_p_t_i_o_n";
+
+  #[test]
+  fn protect_field_json_exact_name() {
+    let text = r#"{"name":"inscription","number":123}"#;
+    let result = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    assert_eq!(
+      result,
+      format!(r#"{{"name":"{PLACEHOLDER}","number":123}}"#)
+    );
+  }
+
+  #[test]
+  fn protect_field_json_substring() {
+    let text = r#"{"name":"xxinscriptionyy","number":123}"#;
+    let result = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    assert_eq!(
+      result,
+      format!(r#"{{"name":"xx{PLACEHOLDER}yy","number":123}}"#)
+    );
+  }
+
+  #[test]
+  fn protect_field_json_no_match() {
+    let text = r#"{"name":"normalname","number":123}"#;
+    let result = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    assert_eq!(result, text);
+  }
+
+  #[test]
+  fn protect_field_html_dd() {
+    let text = "<dt>name</dt><dd>inscription</dd><dt>cycle</dt>";
+    let result = Server::protect_field(text, "<dt>name</dt><dd>", "</dd>", PLACEHOLDER);
+    assert_eq!(
+      result,
+      format!("<dt>name</dt><dd>{PLACEHOLDER}</dd><dt>cycle</dt>")
+    );
+  }
+
+  #[test]
+  fn protect_field_sat_url() {
+    let text = r#"<a href=/sat/inscription">"#;
+    let result = Server::protect_field(text, "/sat/", "\"", PLACEHOLDER);
+    assert_eq!(result, format!(r#"<a href=/sat/{PLACEHOLDER}">"#));
+  }
+
+  #[test]
+  fn protect_field_full_roundtrip() {
+    // Simulate the full protect → replace → restore cycle
+    let text = r#"{"name":"inscription","inscriptions":["abc"]}"#;
+    let text = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    let text = text
+      .replace("Inscription", "Cat")
+      .replace("inscription", "cat")
+      .replace(PLACEHOLDER, "inscription");
+    assert_eq!(text, r#"{"name":"inscription","cats":["abc"]}"#);
+  }
+
+  #[test]
+  fn protect_field_roundtrip_with_substring() {
+    let text = r#"{"name":"abcinscriptionxyz","inscription_count":5}"#;
+    let text = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    let text = text
+      .replace("Inscription", "Cat")
+      .replace("inscription", "cat")
+      .replace(PLACEHOLDER, "inscription");
+    assert_eq!(text, r#"{"name":"abcinscriptionxyz","cat_count":5}"#);
+  }
+
+  #[test]
+  fn protect_field_multiple_occurrences() {
+    // Two /sat/ links on the same page, both containing "inscription"
+    let text = r#"<a href=/sat/inscription">first</a> <a href=/sat/inscription">second</a>"#;
+    let result = Server::protect_field(text, "/sat/", "\"", PLACEHOLDER);
+    assert_eq!(
+      result,
+      format!(r#"<a href=/sat/{PLACEHOLDER}">first</a> <a href=/sat/{PLACEHOLDER}">second</a>"#)
+    );
+  }
+
+  #[test]
+  fn protect_field_multiple_different_values() {
+    // Two name fields, only one contains "inscription"
+    let text = r#"{"name":"hello","x":1},{"name":"inscription","x":2}"#;
+    let result = Server::protect_field(text, "\"name\":\"", "\"", PLACEHOLDER);
+    assert_eq!(
+      result,
+      format!(r#"{{"name":"hello","x":1}},{{"name":"{PLACEHOLDER}","x":2}}"#)
+    );
+  }
+  // -- cat21_transform_text tests (testing the real middleware logic) --
+
+  #[test]
+  fn transform_text_charm_each_emoji_replaced() {
+    // Feed the template's raw HTML (before any middleware) through the real function.
+    // This is exactly what ord renders: <span title={charm_name}>{charm_icon}</span>
+    use ordinals::Charm;
+    for charm in Charm::ALL {
+      let raw_html = format!(
+        "<dt>charms</dt><dd><span title={charm}>{}</span></dd>",
+        charm.icon()
+      );
+      let result = Server::cat21_transform_text(&raw_html, true);
+      // No emoji should survive
+      assert!(
+        !result.contains(charm.icon()),
+        "charm {charm}: emoji {} was not replaced in: {result}",
+        charm.icon()
+      );
+      // Must contain readable text (not empty span)
+      assert!(
+        result.contains("</span>"),
+        "charm {charm}: no closing span in: {result}"
+      );
+      // Must have a tooltip
+      assert!(
+        result.contains("title=\""),
+        "charm {charm}: missing tooltip in: {result}"
+      );
+    }
+  }
+
+  #[test]
+  fn transform_text_reinscription_becomes_multiple_cats() {
+    // Critical: "reinscription" in the raw template gets hit by
+    // "inscription" → "cat" first, turning it into "recat".
+    // The charm replacement must still match and produce "multiple cats".
+    let raw_html = "<dt>charms</dt><dd><span title=reinscription>♻\u{fe0f}</span></dd>";
+    let result = Server::cat21_transform_text(raw_html, true);
+    assert!(
+      result.contains(">multiple cats</span>"),
+      "expected 'multiple cats' but got: {result}"
+    );
+    assert!(!result.contains("♻"), "recycle emoji survived: {result}");
+  }
+
+  #[test]
+  fn transform_text_multiple_charms_together() {
+    // Real-world: reinscription + cursed (matches upstream's charm_reinscription test)
+    let raw_html = "<dt>charms</dt><dd>\n    <span title=reinscription>♻\u{fe0f}</span>\n    <span title=cursed>👹</span>\n  </dd>";
+    let result = Server::cat21_transform_text(raw_html, true);
+    assert!(result.contains(">multiple cats</span>"));
+    assert!(result.contains(">cursed</span>"));
+    assert!(!result.contains("♻"));
+    assert!(!result.contains("👹"));
+  }
+
+  #[test]
+  fn transform_text_no_charms_section_skips_replacement() {
+    // Page without charms — emojis in other contexts must not be touched
+    let raw_html = "<dd><span title=coin>🪙</span></dd>";
+    let result = Server::cat21_transform_text(raw_html, true);
+    assert!(
+      result.contains("🪙"),
+      "emoji should survive without <dt>charms</dt>"
+    );
+  }
+
+  #[test]
+  fn transform_text_json_charms_untouched() {
+    // JSON uses string names, not emojis. is_html_or_css=false skips charm replacement.
+    let json = r#"{"charms":["coin","uncommon","reinscription"]}"#;
+    let result = Server::cat21_transform_text(json, false);
+    // Terminology swap still applies to JSON: reinscription → recat
+    assert_eq!(result, r#"{"charms":["coin","uncommon","recat"]}"#);
+  }
+
+  #[test]
+  fn transform_text_inscription_to_cat_terminology() {
+    let html = "<h1>Inscription 0</h1><p>inscription details</p>";
+    let result = Server::cat21_transform_text(html, true);
+    assert!(result.contains("<h1>Cat 0</h1>"));
+    assert!(result.contains("cat details"));
+  }
+
+  #[test]
+  fn transform_text_sat_name_inscription_preserved() {
+    // Sat name "inscription" is a valid base-26 name — must not become "cat"
+    let json = r#"{"name":"inscription","inscriptions":["abc"]}"#;
+    let result = Server::cat21_transform_text(json, false);
+    assert_eq!(result, r#"{"name":"inscription","cats":["abc"]}"#);
+  }
+
+  #[test]
+  fn transform_text_address_becomes_current_owner() {
+    let html = "<h1>Cat 42</h1><dt>address</dt><dd>bc1q...</dd>";
+    let result = Server::cat21_transform_text(html, true);
+    assert!(result.contains("<dt>current owner</dt>"));
+  }
+
+  #[test]
+  fn transform_text_address_unchanged_without_cat_heading() {
+    // Non-cat pages should keep "address"
+    let html = "<h1>Block 100</h1><dt>address</dt><dd>bc1q...</dd>";
+    let result = Server::cat21_transform_text(html, true);
+    assert!(result.contains("<dt>address</dt>"));
+  }
+}
+// CAT-21 😺 - END

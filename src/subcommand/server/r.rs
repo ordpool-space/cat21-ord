@@ -481,6 +481,7 @@ pub(super) async fn parents_paginated(
     Ok(
       Json(api::Inscriptions {
         ids,
+        cat_numbers: None, // CAT-21 😺: not resolved for recursive endpoints
         more,
         page_index,
       })
@@ -530,7 +531,12 @@ pub(super) async fn sat_paginated(
 
     let (ids, more) = index.get_inscription_ids_by_sat_paginated(Sat(sat), 100, page)?;
 
-    Ok(Json(api::SatInscriptions { ids, more, page }))
+    Ok(Json(api::SatInscriptions {
+      cat_numbers: None, // CAT-21 😺: not resolved for recursive endpoints
+      ids,
+      more,
+      page,
+    }))
   })
 }
 
@@ -625,10 +631,13 @@ pub(super) async fn undelegated_content(
 }
 
 pub(super) async fn utxo(
+  Extension(server_config): Extension<Arc<ServerConfig>>, // CAT-21 😺
   Extension(index): Extension<Arc<Index>>,
   Path(outpoint): Path<OutPoint>,
 ) -> ServerResult {
   task::block_in_place(|| {
+    Server::cat21_check_queryable_outpoint(&server_config, outpoint)?; // CAT-21 😺
+
     Ok(
       Json(
         index

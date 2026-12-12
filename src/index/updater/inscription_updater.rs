@@ -31,6 +31,8 @@ enum Origin {
     reinscription: bool,
     unbound: bool,
     vindicated: bool,
+    weight: u64, // CAT-21 😺
+    size: u64,   // CAT-21 😺
   },
   Old {
     sequence_number: u32,
@@ -84,7 +86,19 @@ impl InscriptionUpdater<'_, '_> {
       .map(|txout| txout.value.to_sat())
       .sum::<u64>();
 
-    let envelopes = ParsedEnvelope::from_transaction(tx);
+    // CAT-21 😺 - START
+    let envelopes = if index.settings.index_cat21() {
+      // Only index nLockTime=21 transactions as fake inscriptions.
+      // Real inscriptions are completely ignored.
+      if tx.lock_time.to_consensus_u32() == 21 {
+        vec![ParsedEnvelope::default()]
+      } else {
+        vec![]
+      }
+    } else {
+      ParsedEnvelope::from_transaction(tx)
+    };
+    // CAT-21 😺 - END
     let has_new_inscriptions = !envelopes.is_empty();
     let mut envelopes = envelopes.into_iter().peekable();
 
@@ -200,16 +214,25 @@ impl InscriptionUpdater<'_, '_> {
           inscription_id,
           offset,
           origin: Origin::New {
-            cursed: curse.is_some() && !jubilant,
+            // CAT-21 😺 - START
+            // A cat is never cursed: every cat gets the next positive number,
+            // a bonus cat on an already catted sat included. Curses are an ord
+            // concept for real inscriptions and do not apply to cats.
+            cursed: curse.is_some() && !jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
             fee: 0,
             gallery: !inscription.payload.properties().gallery.is_empty(),
-            hidden: inscription.payload.hidden(),
+            hidden: !index.settings.index_cat21() && inscription.payload.hidden(), // CAT-21 😺: cats are never hidden
             parents: inscription.payload.parents(),
             reinscription: inscribed_offsets.contains_key(&offset),
             unbound: input_value == 0
               || curse == Some(Curse::UnrecognizedEvenField)
               || inscription.payload.unrecognized_even_field,
-            vindicated: curse.is_some() && jubilant,
+            // CAT-21 😺 - START
+            vindicated: curse.is_some() && jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
+            weight: tx.weight().to_wu(),  // CAT-21 😺
+            size: tx.total_size() as u64, // CAT-21 😺
           },
         });
 
@@ -424,6 +447,8 @@ impl InscriptionUpdater<'_, '_> {
         reinscription,
         unbound,
         vindicated,
+        weight, // CAT-21 😺
+        size,   // CAT-21 😺
       } => {
         let inscription_number = if cursed {
           let number: i32 = self.cursed_inscription_count.try_into().unwrap();
@@ -556,6 +581,8 @@ impl InscriptionUpdater<'_, '_> {
             sat,
             sequence_number,
             timestamp: self.timestamp,
+            weight, // CAT-21 😺
+            size,   // CAT-21 😺
           }
           .store(),
         )?;

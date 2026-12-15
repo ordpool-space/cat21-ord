@@ -98,11 +98,13 @@ With `--index-cat21` the server bounds its own load (`src/subcommand/server/load
 
 Commits on `index-cat21` that change stock ord behaviour, independent of `--index-cat21`, and are offered upstream. Drop or replace each one at the next upstream merge, depending on what upstream did.
 
-The ord binary on the production server contains `a4661e9f`. The change touches `ord wallet offer accept` only, which the production server does not run, so the index and the server's answers are unaffected by it.
+None at the moment.
 
-| Commit | Change | Upstream |
-|---|---|---|
-| `a4661e9f` | `ord wallet offer accept` accepts an outgoing input with several inscriptions when all of them are on the same sat and one was passed to `--inscription`; they are transferred together. Inscriptions on different sats, runes, and a missing satpoint are still refused with the stock errors. | follow-up announced in ordinals/ord#4156, demo PR hans-crypto/ord#5 |
+The ord binary on the production server is built from an older `index-cat21` whose `ord wallet offer accept` takes a single `--inscription` and accepts further inscriptions on the same sat (`a4661e9f`). The production server does not run `offer accept`, so the index and the server's answers are unaffected by it.
+
+## Wallet: `offer accept` and cats
+
+`ord wallet offer accept` behaves as in ordinals/ord#4590: every inscription on the outgoing input must be passed with `--inscription`, and every passed one must be on it. With `--index-cat21` the wallet reads the input's inscriptions from the cat server (`POST /outputs`, run through `cat21_decat_json`), and in that index the inscriptions are the cats. A cat UTXO that also carries a bonus cat therefore needs both cat ids; a missing one is refused with `unexpected outgoing inscription <id>`. Real inscriptions are not indexed in this mode, so they are not part of the check. Pinned by `tests/cat21.rs` `offer_accept_for_cat_utxo_with_bonus_cat_names_both_cats` and `offer_accept_for_cat_utxo_with_bonus_cat_refuses_an_unnamed_cat`.
 
 ## Inspiration
 

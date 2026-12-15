@@ -1247,4 +1247,115 @@ fn a_request_past_the_timeout_gets_504_and_its_work_keeps_its_slot() {
 
   assert_eq!(get_unsynced(&ord, "/blockcount").0, StatusCode::OK);
 }
+/// A cat21 wallet holding one output whose first sat carries two cats: the
+/// mint cat and the bonus cat the nLockTime=21 move minted onto it. Returns
+/// both cat ids and a PSBT that spends that output as the seller input and
+/// pays the seller 1 BTC more than the output holds.
+fn cat_utxo_with_bonus_cat_offer() -> (
+  mockcore::Handle,
+  TestServer,
+  InscriptionId,
+  InscriptionId,
+  String,
+) {
+  let core = mockcore::spawn();
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-sats"]);
+
+  create_wallet(&core, &ord);
+
+  core.mine_blocks(1);
+
+  let seller = core.state().new_address(false);
+
+  let mint = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    recipient: Some(seller.clone()),
+    ..default()
+  });
+
+  core.mine_blocks(1);
+
+  let bonus = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(2, 1, 0, Witness::new())],
+    lock_time: 21,
+    recipient: Some(seller.clone()),
+    ..default()
+  });
+
+  core.mine_blocks(1);
+
+  let outgoing = OutPoint {
+    txid: bonus,
+    vout: 0,
+  };
+
+  let tx = Transaction {
+    version: Version(2),
+    lock_time: LockTime::from_consensus(21),
+    input: vec![TxIn {
+      previous_output: outgoing,
+      script_sig: ScriptBuf::new(),
+      sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+      witness: Witness::new(),
+    }],
+    output: vec![TxOut {
+      value: core.tx_by_id(bonus).output[0].value + Amount::from_btc(1.0).unwrap(),
+      script_pubkey: seller.script_pubkey(),
+    }],
+  };
+
+  let psbt = base64_encode(&Psbt::from_unsigned_tx(tx).unwrap().serialize());
+
+  (
+    core,
+    ord,
+    InscriptionId {
+      txid: mint,
+      index: 0,
+    },
+    InscriptionId {
+      txid: bonus,
+      index: 0,
+    },
+    psbt,
+  )
+}
+
+#[test]
+fn offer_accept_for_cat_utxo_with_bonus_cat_names_both_cats() {
+  let (core, ord, mint_cat, bonus_cat, psbt) = cat_utxo_with_bonus_cat_offer();
+
+  let accept = CommandBuilder::new(format!(
+    "--index-cat21 wallet offer accept --inscription {mint_cat} --inscription {bonus_cat} \
+     --amount 1btc --dry-run --psbt {psbt}"
+  ))
+  .core(&core)
+  .ord(&ord)
+  .run_and_deserialize_output::<ord::subcommand::wallet::offer::accept::Output>();
+
+  let psbt = Psbt::deserialize(&base64_decode(&psbt).unwrap()).unwrap();
+
+  assert_eq!(accept.txid, psbt.unsigned_tx.compute_txid());
+}
+
+#[test]
+fn offer_accept_for_cat_utxo_with_bonus_cat_refuses_an_unnamed_cat() {
+  let (core, ord, mint_cat, bonus_cat, psbt) = cat_utxo_with_bonus_cat_offer();
+
+  for (named, unnamed) in [(mint_cat, bonus_cat), (bonus_cat, mint_cat)] {
+    CommandBuilder::new(format!(
+      "--index-cat21 wallet offer accept --inscription {named} --amount 1btc --dry-run \
+       --psbt {psbt}"
+    ))
+    .core(&core)
+    .ord(&ord)
+    .expected_exit_code(1)
+    .expected_stderr(format!(
+      "error: unexpected outgoing inscription {unnamed}\n"
+    ))
+    .run_and_extract_stdout();
+  }
+}
 // CAT-21 😺 - END

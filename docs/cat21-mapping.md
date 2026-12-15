@@ -7,7 +7,7 @@ This mapping is binding (see `.claude/CLAUDE.md`, "RULE: the CAT-21 mapping is b
 | Source | Version |
 |---|---|
 | CAT-21 protocol spec | `ordpool-space/cat21` `README.md` at `f17b5af` |
-| ord (upstream) | `ordinals/ord` 0.27.0, the base of `index-cat21` (`git merge-base index-cat21 upstream/master`, `git describe` `0.27.0`) |
+| ord (upstream) | `ordinals/ord` 0.29.2 at `5a0d2d77`, merged into `index-cat21` (`git merge-base index-cat21 upstream/master`, `git describe` `0.29.2`) |
 | CAT-21 renderer | `ordpool-space/ordpool-parser` `src/cat21/**`, compared at `24b9177cf9aeac915a1bc038160141995d81d05d` |
 | This repo | `index-cat21` at `d0eb70a397e91336afe0c30bde024809b372fb6e` (line numbers below) |
 
@@ -27,13 +27,13 @@ Variants: `mainnet` and `test-chains` (regtest, signet, testnet, testnet4) where
 | CAT-08 | Real inscriptions are not cats | with `--index-cat21` the envelope parser is bypassed (`inscription_updater.rs:89-100`) and cats are never hidden (`:220`) | all | match | | `tests/cat21.rs` `without_index_cat21_flag_nlocktime21_is_not_indexed`, `index_cat21_and_no_index_inscriptions_are_mutually_exclusive` |
 | CAT-09 | The fee rate trait is `fee / (weight / 4)` (parser `cat21-parser.service.ts:35-36`) | ord stores `weight` and `size` per cat (`inscription_updater.rs:227-228`); `static/preview-cat21.js:10-11` and `static/cat21-traits.js:10-11` compute `fee / (weight / 4)`, 0 when the weight is 0 | html | match | | `tests/cat21.rs` `cat21_preview_has_correct_fee_and_weight` |
 | CAT-10 | "The artwork is defined by the reference implementation in the ordpool-parser repository" (README.md:90) | `static/cat21.js`, a vendored ordpool-parser bundle: git blob `fedcb60ba0759a6bdb594f16125301cebe2308f2`, SHA-256 `ccff618b24541ca172cbf31e4e3c77333e85a190f6e3559f0d8c60acb6db97dc`, last changed in `2d170686`. The parser revision it was built from was not recorded. Its `MooncatParser.parseAndGenerateSvg` and `createCatHash` give output identical to ordpool-parser `24b9177` for cats #0 to #1063, a fee-rate sweep and the placeholder (0 SVG and 0 trait differences, 2026-12-08) | html | match | | none in this repo |
-| CAT-11 | `--disable-html` refuses everything but JSON consumers (`.claude/CLAUDE.md`, Flags) | `cat21_html_gate` (`src/subcommand/server.rs:751-785`) lets every request with `Accept: application/json` through and refuses `/`, `/clock` and `/parents/` explicitly | json, html | deliberate | Routes that render HTML whatever the Accept and are not in the explicit list answer HTML to a JSON request: `/gallery/<id>`, `/collections` and `/satscard` gave 200 `text/html` on ord.cat21.space (ABWEICHUNGEN D-16) | `tests/json_api.rs` `disable_html_gate_refuses_non_json` covers the refused routes; no test pins the three that pass |
+| CAT-11 | `--disable-html` refuses everything but JSON consumers (`.claude/CLAUDE.md`, Flags) | `cat21_html_gate` (`src/subcommand/server.rs:751-785`) lets every request with `Accept: application/json` through and refuses `/`, `/clock` and `/parents/` explicitly | json, html | deliberate | Routes that render HTML whatever the Accept and are not in the explicit list answer HTML to a JSON request: `/collections` and `/satscard` gave 200 `text/html` on ord.cat21.space (ABWEICHUNGEN D-16); `/gallery/<id>` answers JSON to `Accept: application/json` since ordinals/ord 0.29 | `tests/json_api.rs` `disable_html_gate_refuses_non_json` covers the refused routes; no test pins the two that pass |
 
 ## Variant branches
 
 - Chain: CAT-07 (scan start) branches per chain in `src/chain.rs`. The jubilee height does not reach cats (CAT-05). Integration tests run with `integration_test` set, so `first_inscription_height` is 0 there (`src/settings.rs:554-555`).
 - Response type: `cat21_transform_text(text, is_html_or_css)` renames terms in both, and swaps charm emojis only for HTML and CSS.
-- Flag: without `--index-cat21` every row above is inert and cat21-ord indexes and serves as ord 0.27.0 does.
+- Flag: without `--index-cat21` every row above is inert and cat21-ord indexes and serves as ord 0.29.2 does.
 
 ## Recorded deviations
 

@@ -52,7 +52,7 @@ Why: every changed line is a potential conflict when upstream changes are brough
 
 - `index-cat21` is the default branch and takes the place of `main` in the family rules for this repo: commit and push straight to it.
 - **PR #1 stays open permanently.** It documents the full delta against upstream. Never merge it.
-- `index-cat21` carries our commits on top of upstream, with no merge commits. Upstream fixes come in by cherry-pick (for example `2d21a837` from ordinals/ord#4553, `7419eef2` adopting ordinals/ord#4571).
+- `index-cat21` carries our commits on top of upstream. A new ord release comes in as a merge of `ordinals/ord` master (`bcb3b81e`, 0.29.2). A single upstream fix needed before the next merge may come in by cherry-pick (`2d21a837` from ordinals/ord#4553).
 
 ## RULE: Run the server from systemd, never by hand
 

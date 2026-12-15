@@ -15,8 +15,10 @@ use {
   },
   axum::{
     Router,
+    body::Bytes,
     extract::{DefaultBodyLimit, Extension, Json, Path, Query},
     http::{self, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header},
+    middleware,
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
   },
@@ -91,6 +93,9 @@ pub(crate) enum OutputType {
   Inscribed,
   Runic,
 }
+
+#[derive(Default)]
+struct RareTxtCache(Mutex<Option<(Option<BlockHash>, Bytes)>>);
 
 #[derive(Deserialize)]
 struct Search {
@@ -185,7 +190,7 @@ pub struct Server {
   #[arg(long, help = "Redirect HTTP traffic to HTTPS.")]
   pub(crate) redirect_http_to_https: bool,
   #[arg(long, alias = "nosync", help = "Do not update the index.")]
-  pub(crate) no_sync: bool,
+  pub no_sync: bool,
   #[arg(
     long,
     help = "Proxy `/content/INSCRIPTION_ID` and other recursive endpoints to `<PROXY>` if the inscription is not present on current chain."
@@ -362,6 +367,7 @@ impl Server {
         .route("/blockheight", get(r::blockheight_string))
         .route("/blocktime", get(r::blocktime_string))
         .route("/cat21/alive", get(Self::cat21_alive)) // CAT-21 😺
+        .route("/r/block/{query}", get(r::block))
         .route("/r/blockhash", get(r::blockhash))
         .route("/r/blockhash/{height}", get(r::blockhash_at_height))
         .route("/r/blockheight", get(r::blockheight_string))
@@ -411,7 +417,7 @@ impl Server {
           "/r/sat/{sat_number}/at/{index}/content",
           get(r::sat_at_index_content),
         )
-        .layer(axum::middleware::from_fn(Self::proxy_layer));
+        .layer(middleware::from_fn(Self::proxy_layer));
 
       // CAT-21 😺 - START
       // Inscriptions run in sandboxed iframes, whose requests carry
@@ -426,9 +432,13 @@ impl Server {
 
       let router = router
         .layer(axum::middleware::from_fn(Self::cat21_text_layer)) // CAT-21 😺
+        .layer(middleware::from_fn(
+          Self::reject_service_worker_script_requests,
+        ))
         .layer(Extension(index))
         .layer(Extension(server_config.clone()))
         .layer(Extension(settings.clone()))
+        .layer(Extension(Arc::new(RareTxtCache::default())))
         .layer(SetResponseHeaderLayer::if_not_present(
           header::CONTENT_SECURITY_POLICY,
           HeaderValue::from_static("default-src 'self'"),
@@ -481,7 +491,7 @@ impl Server {
       };
       // CAT-21 😺 - END
 
-      match (self.http_port(), self.https_port()) {
+      match (self.http_port(&settings), self.https_port()) {
         (Some(http_port), None) => {
           self
             .spawn(
@@ -572,7 +582,15 @@ impl Server {
     let test = settings.integration_test() || cfg!(test);
 
     Ok(tokio::spawn(async move {
-      let listener = tokio::net::TcpListener::bind(addr).await?.into_std()?;
+      let socket = match addr {
+        SocketAddr::V4(_) => tokio::net::TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => tokio::net::TcpSocket::new_v6()?,
+      };
+
+      socket.set_reuseaddr(true)?;
+      socket.bind(addr)?;
+
+      let listener = socket.listen(4096)?.into_std()?;
 
       let addr = listener.local_addr()?;
 
@@ -636,9 +654,11 @@ impl Server {
     }
   }
 
-  fn http_port(&self) -> Option<u16> {
-    if self.http || self.http_port.is_some() || (self.https_port.is_none() && !self.https) {
-      Some(self.http_port.unwrap_or(80))
+  fn http_port(&self, settings: &Settings) -> Option<u16> {
+    let http_port = self.http_port.or(settings.http_port());
+
+    if self.http || http_port.is_some() || (self.https_port.is_none() && !self.https) {
+      Some(http_port.unwrap_or(80))
     } else {
       None
     }
@@ -654,7 +674,7 @@ impl Server {
 
   fn acceptor(&self, settings: &Settings) -> Result<AxumAcceptor> {
     static RUSTLS_PROVIDER_INSTALLED: LazyLock<bool> = LazyLock::new(|| {
-      rustls::crypto::ring::default_provider()
+      rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_ok()
     });
@@ -817,7 +837,7 @@ impl Server {
   async fn proxy_layer(
     server_config: Extension<Arc<ServerConfig>>,
     request: http::Request<axum::body::Body>,
-    next: axum::middleware::Next,
+    next: middleware::Next,
   ) -> ServerResult {
     let path = request.uri().path().to_owned();
 
@@ -1194,6 +1214,17 @@ impl Server {
   }
   // CAT-21 😺 - END
 
+  async fn reject_service_worker_script_requests(
+    request: http::Request<axum::body::Body>,
+    next: middleware::Next,
+  ) -> Response {
+    if request.headers().contains_key("service-worker") {
+      (StatusCode::FORBIDDEN, "service workers are forbidden").into_response()
+    } else {
+      next.run(request).await
+    }
+  }
+
   fn index_height(index: &Index) -> ServerResult<Height> {
     index.block_height()?.ok_or_not_found(|| "genesis block")
   }
@@ -1218,9 +1249,13 @@ impl Server {
       let path = urlencoding::decode(uri.path().trim_matches('/'))
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
+      if re::SPACED_RUNE.is_match(&path) {
+        return Ok(Redirect::to(&format!("/rune/{}", urlencoding::encode(&path))).into_response());
+      }
+
       let prefix = if re::INSCRIPTION_ID.is_match(&path) || re::INSCRIPTION_NUMBER.is_match(&path) {
         "inscription"
-      } else if re::RUNE_ID.is_match(&path) || re::SPACED_RUNE.is_match(&path) {
+      } else if re::RUNE_ID.is_match(&path) {
         "rune"
       } else if re::OUTPOINT.is_match(&path) {
         "output"
@@ -1307,6 +1342,7 @@ impl Server {
   ) -> ServerResult {
     task::block_in_place(|| {
       let inscriptions = index.get_inscription_ids_by_sat(sat)?;
+
       let satpoint = index.rare_sat_satpoint(sat)?.or_else(|| {
         inscriptions.first().and_then(|&first_inscription_id| {
           index
@@ -1315,7 +1351,10 @@ impl Server {
             .flatten()
         })
       });
+
       let blocktime = index.block_time(sat.height())?;
+
+      let block = index.block_header_at_height(sat.height())?;
 
       let charms = sat.charms();
 
@@ -1373,6 +1412,7 @@ impl Server {
       } else {
         SatHtml {
           address,
+          block,
           blocktime,
           inscriptions,
           sat,
@@ -1560,8 +1600,34 @@ impl Server {
     })
   }
 
-  async fn rare_txt(Extension(index): Extension<Arc<Index>>) -> ServerResult<RareTxt> {
-    task::block_in_place(|| Ok(RareTxt(index.rare_sat_satpoints()?)))
+  async fn rare_txt(
+    Extension(index): Extension<Arc<Index>>,
+    Extension(cache): Extension<Arc<RareTxtCache>>,
+  ) -> ServerResult {
+    task::block_in_place(|| {
+      let mut cache = cache.0.lock().unwrap();
+
+      let body = if let Some((hash, body)) = cache.as_ref()
+        && *hash == index.block_hash(None)?
+      {
+        body.clone()
+      } else {
+        let (hash, satpoints) = index.rare_sat_satpoints()?;
+
+        let body = Bytes::from(
+          RareTxt(satpoints)
+            .to_string()
+            .into_boxed_str()
+            .into_boxed_bytes(),
+        );
+
+        *cache = Some((hash, body.clone()));
+
+        body
+      };
+
+      Ok(([(header::CONTENT_TYPE, "text/plain;charset=utf-8")], body).into_response())
+    })
   }
 
   async fn rune(
@@ -2026,7 +2092,10 @@ impl Server {
       } else if let Some(captures) = re::ORDINALS_SATSCARD_URL.captures(query) {
         Ok(Redirect::to(&format!("/satscard?{}", &captures["query"])))
       } else if re::SPACED_RUNE.is_match(query) {
-        Ok(Redirect::to(&format!("/rune/{query}")))
+        Ok(Redirect::to(&format!(
+          "/rune/{}",
+          urlencoding::encode(query)
+        )))
       } else if re::RUNE_ID.is_match(query) {
         let id = query
           .parse::<RuneId>()
@@ -2040,7 +2109,10 @@ impl Server {
       } else if re::SATPOINT.is_match(query) {
         Ok(Redirect::to(&format!("/satpoint/{query}")))
       } else {
-        Ok(Redirect::to(&format!("/sat/{query}")))
+        Ok(Redirect::to(&format!(
+          "/sat/{}",
+          urlencoding::encode(query)
+        )))
       }
     })
   }
@@ -2582,11 +2654,13 @@ impl Server {
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
     Path(inscription_id): Path<InscriptionId>,
-  ) -> ServerResult<PageHtml<GalleryHtml>> {
+    AcceptJson(accept_json): AcceptJson,
+  ) -> ServerResult {
     Self::gallery_paginated(
       Extension(server_config),
       Extension(index),
       Path((inscription_id, 0)),
+      AcceptJson(accept_json),
     )
     .await
   }
@@ -2595,7 +2669,8 @@ impl Server {
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
     Path((id, page)): Path<(InscriptionId, usize)>,
-  ) -> ServerResult<PageHtml<GalleryHtml>> {
+    AcceptJson(accept_json): AcceptJson,
+  ) -> ServerResult {
     task::block_in_place(|| {
       let inscription = index
         .get_inscription_by_id(id)?
@@ -2626,7 +2701,14 @@ impl Server {
       let prev_page = page.checked_sub(1);
       let next_page = more.then_some(page + 1);
 
-      Ok(
+      Ok(if accept_json {
+        Json(api::Gallery {
+          ids: items.iter().map(|(_, id)| *id).collect(),
+          more,
+          page,
+        })
+        .into_response()
+      } else {
         GalleryHtml {
           id,
           number,
@@ -2634,8 +2716,9 @@ impl Server {
           prev_page,
           next_page,
         }
-        .page(server_config),
-      )
+        .page(server_config)
+        .into_response()
+      })
     })
   }
 
@@ -3388,7 +3471,26 @@ mod tests {
 
   #[test]
   fn http_port_defaults_to_80() {
-    assert_eq!(parse_server_args("ord server").1.http_port(), Some(80));
+    let (settings, server) = parse_server_args("ord server");
+    assert_eq!(server.http_port(&settings), Some(80));
+  }
+
+  #[test]
+  fn http_port_is_loaded_from_settings() {
+    let (settings, server) = parse_server_args("ord server");
+    let settings = Settings::from_env([("HTTP_PORT".into(), "8080".into())].into())
+      .unwrap()
+      .or(settings);
+    assert_eq!(server.http_port(&settings), Some(8080));
+  }
+
+  #[test]
+  fn http_port_argument_overrides_settings() {
+    let (settings, server) = parse_server_args("ord server --http-port 9090");
+    let settings = Settings::from_env([("HTTP_PORT".into(), "8080".into())].into())
+      .unwrap()
+      .or(settings);
+    assert_eq!(server.http_port(&settings), Some(9090));
   }
 
   #[test]
@@ -3408,24 +3510,17 @@ mod tests {
 
   #[test]
   fn https_disables_http() {
-    assert_eq!(
-      parse_server_args("ord server --https --acme-cache foo --acme-contact bar --acme-domain baz")
-        .1
-        .http_port(),
-      None
-    );
+    let (settings, server) =
+      parse_server_args("ord server --https --acme-cache foo --acme-contact bar --acme-domain baz");
+    assert_eq!(server.http_port(&settings), None);
   }
 
   #[test]
   fn https_port_disables_http() {
-    assert_eq!(
-      parse_server_args(
-        "ord server --https-port 433 --acme-cache foo --acme-contact bar --acme-domain baz"
-      )
-      .1
-      .http_port(),
-      None
+    let (settings, server) = parse_server_args(
+      "ord server --https-port 433 --acme-cache foo --acme-contact bar --acme-domain baz",
     );
+    assert_eq!(server.http_port(&settings), None);
   }
 
   #[test]
@@ -3442,14 +3537,10 @@ mod tests {
 
   #[test]
   fn http_with_https_leaves_http_enabled() {
-    assert_eq!(
-      parse_server_args(
-        "ord server --https --http --acme-cache foo --acme-contact bar --acme-domain baz"
-      )
-      .1
-      .http_port(),
-      Some(80)
+    let (settings, server) = parse_server_args(
+      "ord server --https --http --acme-cache foo --acme-contact bar --acme-domain baz",
     );
+    assert_eq!(server.http_port(&settings), Some(80));
   }
 
   #[test]
@@ -3582,7 +3673,7 @@ mod tests {
 
   #[test]
   fn search_by_query_returns_spaced_rune() {
-    TestServer::new().assert_redirect("/search?query=AB•CD", "/rune/AB•CD");
+    TestServer::new().assert_redirect("/search?query=AB•CD", "/rune/AB%E2%80%A2CD");
   }
 
   #[test]
@@ -3625,6 +3716,19 @@ mod tests {
   }
 
   #[test]
+  fn search_by_path_returns_sat_by_degree() {
+    TestServer::new().assert_redirect(
+      "/search/0°0′0″0‴",
+      "/sat/0%C2%B00%E2%80%B20%E2%80%B30%E2%80%B4",
+    );
+  }
+
+  #[test]
+  fn search_by_path_returns_sat_by_percentile() {
+    TestServer::new().assert_redirect("/search/50%25", "/sat/50%25");
+  }
+
+  #[test]
   fn search_for_blockhash_returns_block() {
     TestServer::new().assert_redirect(
       "/search/000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
@@ -3663,7 +3767,7 @@ mod tests {
 
   #[test]
   fn search_by_path_returns_spaced_rune() {
-    TestServer::new().assert_redirect("/search/AB•CD", "/rune/AB•CD");
+    TestServer::new().assert_redirect("/search/AB•CD", "/rune/AB%E2%80%A2CD");
   }
 
   #[test]
@@ -3795,7 +3899,7 @@ mod tests {
     server.assert_redirect("/-1", "/inscription/-1");
     server.assert_redirect("/FOO", "/rune/FOO");
     server.assert_redirect("/FO.O", "/rune/FO.O");
-    server.assert_redirect("/FO•O", "/rune/FO•O");
+    server.assert_redirect("/FO•O", "/rune/FO%E2%80%A2O");
     server.assert_redirect("/0:0", "/rune/0:0");
     server.assert_redirect(
       "/4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b:0",
@@ -4739,6 +4843,38 @@ mod tests {
   }
 
   #[test]
+  fn output_of_transaction_with_anchor_output() {
+    let server = TestServer::new();
+
+    server.mine_blocks(1);
+
+    let txid = server.core.broadcast_tx(TransactionTemplate {
+      inputs: &[(1, 0, 0, Default::default())],
+      recipient: Some(Address::from_script(&ScriptBuf::new_p2a(), Network::Bitcoin).unwrap()),
+      ..default()
+    });
+
+    server.mine_blocks(1);
+
+    let output = server.get_json::<api::Output>(format!("/output/{txid}:0"));
+
+    assert_eq!(output.script_pubkey, ScriptBuf::new_p2a());
+    assert!(!output.spent);
+
+    server.core.broadcast_tx(TransactionTemplate {
+      inputs: &[(2, 1, 0, Default::default())],
+      ..default()
+    });
+
+    server.mine_blocks(1);
+
+    let output = server.get_json::<api::Output>(format!("/output/{txid}:0"));
+
+    assert_eq!(output.script_pubkey, ScriptBuf::new_p2a());
+    assert!(output.spent);
+  }
+
+  #[test]
   fn output_without_sat_index() {
     let txid = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
     TestServer::new().assert_response_regex(
@@ -5088,6 +5224,28 @@ mod tests {
   }
 
   #[test]
+  fn recursive_block_hex_endpoint() {
+    let server = TestServer::new();
+
+    server.assert_response("/r/block/1", StatusCode::NOT_FOUND, "block 1 not found");
+
+    let block = server.mine_blocks(1)[0].clone();
+    let hex = format!("\"{}\"", consensus::encode::serialize_hex(&block));
+
+    server.assert_response("/r/block/1", StatusCode::OK, &hex);
+    server.assert_response(
+      format!("/r/block/{}", block.block_hash()),
+      StatusCode::OK,
+      &hex,
+    );
+    server.assert_response(
+      "/r/block/467a86f0642b1d284376d13a98ef58310caa49502b0f9a560ee222e0a122fe16",
+      StatusCode::NOT_FOUND,
+      "block 467a86f0642b1d284376d13a98ef58310caa49502b0f9a560ee222e0a122fe16 not found",
+    );
+  }
+
+  #[test]
   fn detect_unrecoverable_reorg() {
     let test_server = TestServer::new();
 
@@ -5114,12 +5272,33 @@ mod tests {
 
   #[test]
   fn rare_with_sat_index() {
-    TestServer::builder().index_sats().build().assert_response(
+    let server = TestServer::builder().index_sats().build();
+
+    let genesis = "0\t4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b:0:0";
+
+    for _ in 0..2 {
+      server.assert_response(
+        "/rare.txt",
+        StatusCode::OK,
+        &format!("sat\tsatpoint\n{genesis}\n"),
+      );
+    }
+
+    let txid = server.mine_blocks(1)[0].txdata[0].compute_txid();
+
+    server.assert_response(
       "/rare.txt",
       StatusCode::OK,
-      "sat\tsatpoint
-0\t4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b:0:0
-",
+      &format!("sat\tsatpoint\n{genesis}\n5000000000\t{txid}:0:0\n"),
+    );
+
+    assert_eq!(
+      server
+        .get("/rare.txt")
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap(),
+      "text/plain;charset=utf-8",
     );
   }
 
@@ -6580,6 +6759,60 @@ next
     assert_eq!(json.ids, vec![gallery_id]);
     assert!(!json.more);
     assert_eq!(json.page_index, 0);
+  }
+
+  #[test]
+  fn gallery_json() {
+    let server = TestServer::builder()
+      .chain(Chain::Regtest)
+      .index_sats()
+      .build();
+
+    server.mine_blocks(1);
+
+    let item_id = InscriptionId {
+      txid: server.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(1, 0, 0, inscription("image/png", "foo").to_witness())],
+        ..default()
+      }),
+      index: 0,
+    };
+
+    server.mine_blocks(1);
+
+    let gallery_id = InscriptionId {
+      txid: server.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(
+          2,
+          0,
+          0,
+          Inscription {
+            content_type: Some("image/png".into()),
+            body: Some("bar".into()),
+            properties: Properties {
+              gallery: vec![Item {
+                id: Some(item_id),
+                ..default()
+              }],
+              ..default()
+            }
+            .to_inline_cbor(),
+            ..default()
+          }
+          .to_witness(),
+        )],
+        ..default()
+      }),
+      index: 0,
+    };
+
+    server.mine_blocks(1);
+
+    let json: api::Gallery = server.get_json(format!("/gallery/{gallery_id}"));
+
+    assert_eq!(json.ids, vec![item_id]);
+    assert!(!json.more);
+    assert_eq!(json.page, 0);
   }
 
   #[test]
@@ -8099,6 +8332,31 @@ next
   }
 
   #[test]
+  fn utxo_recursive_endpoint_zero_value_op_return_not_found() {
+    let server = TestServer::builder().chain(Chain::Regtest).build();
+
+    server.mine_blocks(1);
+
+    let txid = server.core.broadcast_tx(TransactionTemplate {
+      inputs: &[(1, 0, 0, Default::default())],
+      op_return: Some(
+        script::Builder::new()
+          .push_opcode(opcodes::all::OP_RETURN)
+          .into_script(),
+      ),
+      ..default()
+    });
+
+    server.mine_blocks(1);
+
+    server.assert_response(
+      format!("/r/utxo/{txid}:1"),
+      StatusCode::NOT_FOUND,
+      &format!("output {txid}:1 not found"),
+    );
+  }
+
+  #[test]
   fn sat_recursive_endpoints() {
     let server = TestServer::builder()
       .chain(Chain::Regtest)
@@ -8914,6 +9172,33 @@ next
 
     server.assert_response(format!("/content/{id}"), StatusCode::OK, "foo");
     server_with_proxy.assert_response(format!("/content/{id}"), StatusCode::OK, "foo");
+  }
+
+  #[test]
+  fn service_worker_script_requests_are_forbidden() {
+    let server = TestServer::builder().chain(Chain::Regtest).build();
+
+    server.mine_blocks(1);
+
+    let txid = server.core.broadcast_tx(TransactionTemplate {
+      inputs: &[(1, 0, 0, inscription("text/javascript", "foo").to_witness())],
+      ..default()
+    });
+
+    server.mine_blocks(1);
+
+    let id = InscriptionId { txid, index: 0 };
+
+    server.assert_response(format!("/content/{id}"), StatusCode::OK, "foo");
+
+    let response = reqwest::blocking::Client::new()
+      .get(server.join_url(&format!("/content/{id}")))
+      .header("service-worker", "script")
+      .send()
+      .unwrap();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.text().unwrap(), "service workers are forbidden");
   }
 
   #[test]

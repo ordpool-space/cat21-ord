@@ -1,6 +1,71 @@
 Changelog
 =========
 
+[0.29.2](https://github.com/ordinals/ord/releases/tag/0.29.2) - 2026-12-08
+--------------------------------------------------------------------------
+
+### Misc
+- Remove signet.ordinals.net from justfile ([#4585](https://github.com/ordinals/ord/pull/4585) by [casey](https://github.com/casey))
+- Harden ord deployment ([#4584](https://github.com/ordinals/ord/pull/4584) by [casey](https://github.com/casey))
+- Fetch rune commit transaction once per input ([#4583](https://github.com/ordinals/ord/pull/4583) by [casey](https://github.com/casey))
+- Cache `rare.txt` ([#4582](https://github.com/ordinals/ord/pull/4582) by [casey](https://github.com/casey))
+- Document server denial-of-service vectors in the book ([#4581](https://github.com/ordinals/ord/pull/4581) by [casey](https://github.com/casey))
+- Improve shutdown behavior ([#4578](https://github.com/ordinals/ord/pull/4578) by [casey](https://github.com/casey))
+
+[0.29.1](https://github.com/ordinals/ord/releases/tag/0.29.1) - 2026-10-19
+--------------------------------------------------------------------------
+
+### Fixed
+- Index transactions with pay-to-anchor outputs correctly ([#4575](https://github.com/ordinals/ord/pull/4575) by [casey](https://github.com/casey))
+- Respect HTTP port set in settings ([#4572](https://github.com/ordinals/ord/pull/4572) by [casey](https://github.com/casey))
+
+### Added
+- Add configurable JSON API batch limit ([#4571](https://github.com/ordinals/ord/pull/4571) by [casey](https://github.com/casey))
+- Add `/r/block/<QUERY>` that returns block hex ([#4563](https://github.com/ordinals/ord/pull/4563) by [casey](https://github.com/casey))
+
+### Misc
+- Don't create bitcoind's `settings.json` on startup ([#4568](https://github.com/ordinals/ord/pull/4568) by [casey](https://github.com/casey))
+- Update test server when running wallet commands ([#4567](https://github.com/ordinals/ord/pull/4567) by [casey](https://github.com/casey))
+- Disable empty test targets ([#4566](https://github.com/ordinals/ord/pull/4566) by [casey](https://github.com/casey))
+- Reject service worker script requests ([#4565](https://github.com/ordinals/ord/pull/4565) by [casey](https://github.com/casey))
+- Handle decimal excessive precision errors ([#4560](https://github.com/ordinals/ord/pull/4560) by [casey](https://github.com/casey))
+- Warn when exporting addresses without address index ([#4558](https://github.com/ordinals/ord/pull/4558) by [Bortlesboat](https://github.com/Bortlesboat))
+- Use checked addition in `Decimal::from_str()` ([#4557](https://github.com/ordinals/ord/pull/4557) by [casey](https://github.com/casey))
+- Update ordinals crate to 0.17.0 ([#4556](https://github.com/ordinals/ord/pull/4556) by [casey](https://github.com/casey))
+
+[0.29.0](https://github.com/ordinals/ord/releases/tag/0.29.0) - 2026-08-05
+--------------------------------------------------------------------------
+
+### Changed
+- Revert "Select active pointer seeded by blockhash and txid ([#4541](https://github.com/ordinals/ord/pull/4541) by [casey](https://github.com/casey))" ([#4554](https://github.com/ordinals/ord/pull/4554) by [casey](https://github.com/casey))
+
+### Misc
+- Forbid offers from specifying input sighashes ([#4553](https://github.com/ordinals/ord/pull/4553) by [casey](https://github.com/casey))
+
+[0.28.0](https://github.com/ordinals/ord/releases/tag/0.28.0) - 2026-08-02
+--------------------------------------------------------------------------
+
+### Added
+- Select active pointer seeded by blockhash and txid ([#4541](https://github.com/ordinals/ord/pull/4541) by [casey](https://github.com/casey))
+- Add sat luck ([#4540](https://github.com/ordinals/ord/pull/4540) by [casey](https://github.com/casey))
+- Use inscription image as `og:image` for `/inscription` ([#4515](https://github.com/ordinals/ord/pull/4515) by [casey](https://github.com/casey))
+- Add /gallery API endpoint ([#4508](https://github.com/ordinals/ord/pull/4508) by [twosatsmaxi](https://github.com/twosatsmaxi))
+
+### Misc
+- Add sat luck odds tooltip ([#4542](https://github.com/ordinals/ord/pull/4542) by [casey](https://github.com/casey))
+- Fix clippy lints ([#4539](https://github.com/ordinals/ord/pull/4539) by [casey](https://github.com/casey))
+- Don't underline ordinals in nav bar ([#4509](https://github.com/ordinals/ord/pull/4509) by [casey](https://github.com/casey))
+- Update inscription field docs ([#4506](https://github.com/ordinals/ord/pull/4506) by [casey](https://github.com/casey))
+
+[0.27.1](https://github.com/ordinals/ord/releases/tag/0.27.1) - 2026-03-10
+--------------------------------------------------------------------------
+
+### Added
+- Highlight active nav icon ([#4503](https://github.com/ordinals/ord/pull/4503) by [casey](https://github.com/casey))
+
+### Misc
+- Filter invalid parents ([#4502](https://github.com/ordinals/ord/pull/4502) by [casey](https://github.com/casey))
+
 [0.27.0](https://github.com/ordinals/ord/releases/tag/0.27.0) - 2026-03-10
 --------------------------------------------------------------------------
 

@@ -21,7 +21,7 @@ jobs:
     if: false # CAT-21 😺: disabled, we don't deploy upstream docs
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
       uses: actions-rs/toolchain@v1
@@ -29,7 +29,7 @@ jobs:
         override: true
         toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Install `mdbook`
       run: cargo install mdbook@0.4.52
@@ -58,7 +58,7 @@ jobs:
         done
 
     - name: Deploy Pages
-      uses: peaceiris/actions-gh-pages@v4
+      uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
       if: github.ref == 'refs/heads/master'
       with:
         github_token: ${{secrets.GITHUB_TOKEN}}
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
       uses: actions-rs/toolchain@v1
@@ -78,7 +78,7 @@ jobs:
         override: true
         toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Clippy
       run: cargo clippy --all --all-targets
@@ -102,7 +102,7 @@ jobs:
     runs-on: ${{matrix.os}}
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
       uses: actions-rs/toolchain@v1
@@ -110,7 +110,7 @@ jobs:
         profile: minimal
         toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     # CAT-21 😺: windows retries up to 3x before hard-failing. Upstream ord's
     # integration harness races its ord server against bitcoind on the slow

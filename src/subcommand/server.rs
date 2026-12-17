@@ -979,7 +979,10 @@ impl Server {
     } else if path.starts_with("/cat/") {
       Some(format!("/inscription{}", &path[4..]))
     } else {
-      None
+      // The text layer turns /history/inscription/ links into /history/cat/.
+      path
+        .strip_prefix("/history/cat/")
+        .map(|rest| format!("/history/inscription/{rest}"))
     };
 
     if let Some(new_path) = new_path {
@@ -1053,6 +1056,27 @@ impl Server {
     Ok(Response::from_parts(parts, axum::body::Body::from(text)))
   }
 
+  // CAT-21 😺 - START
+  /// Replaces `from` with `to` everywhere except between `start` and the next
+  /// `end` after it.
+  fn replace_outside(text: &str, start: &str, end: &str, from: &str, to: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(i) = rest.find(start) {
+      result.push_str(&rest[..i].replace(from, to));
+      let inside = &rest[i..];
+      let j = inside.find(end).map_or(inside.len(), |j| j + end.len());
+      result.push_str(&inside[..j]);
+      rest = &inside[j..];
+    }
+
+    result.push_str(&rest.replace(from, to));
+    result
+  }
+
+  // CAT-21 😺 - END
+
   /// Pure text transformation for the CAT-21 display layer.
   /// Called by `cat21_text_layer` middleware on every HTML/CSS/JSON response.
   fn cat21_transform_text(text: &str, is_html_or_css: bool) -> String {
@@ -1073,9 +1097,16 @@ impl Server {
       .replace("inscription", "cat")
       .replace(PLACEHOLDER, "inscription");
 
-    // CAT-21 😺: Rename "address" → "current owner" on cat pages only
+    // CAT-21 😺: Rename "address" → "current owner" on cat pages only, and
+    // not inside a moves list, whose rows name where a cat went in the past.
     let text = if is_html_or_css && text.contains("<h1>Cat") {
-      text.replace("<dt>address</dt>", "<dt>current owner</dt>")
+      Self::replace_outside(
+        &text,
+        "<ul class='monospace moves'>",
+        "</ul>",
+        "<dt>address</dt>",
+        "<dt>current owner</dt>",
+      )
     } else {
       text
     };

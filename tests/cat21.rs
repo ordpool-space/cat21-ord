@@ -1458,4 +1458,48 @@ fn cat_moves_are_recorded_with_inscription_history() {
   );
 }
 
+/// In cat mode the history links read `/history/cat/`, so they must resolve;
+/// "current owner" names the cat's own address row, never a row of its
+/// history.
+#[test]
+fn cat_history_links_resolve_and_only_the_owner_row_is_current_owner() {
+  let core = mockcore::spawn();
+  core.mine_blocks(2);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-inscription-history"]);
+
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  core.broadcast_tx(TransactionTemplate {
+    inputs: &[(3, 1, 0, Witness::new())],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let mint = InscriptionId {
+    txid: mint_txid,
+    index: 0,
+  };
+
+  let cat_page = ord.request(format!("/cat/{mint}")).text().unwrap();
+  assert!(
+    cat_page.contains(&format!("<a href=/history/cat/{mint}>all (2)</a>")),
+    "{cat_page}"
+  );
+  assert_eq!(cat_page.matches("<dt>current owner</dt>").count(), 1);
+  assert_eq!(cat_page.matches("<dt>address</dt>").count(), 2);
+
+  let history = ord.request(format!("/history/cat/{mint}"));
+  assert_eq!(history.status(), StatusCode::OK);
+  let history = history.text().unwrap();
+  assert!(history.contains("<h1>Cat History of"), "{history}");
+  assert_eq!(history.matches("<dt>current owner</dt>").count(), 0);
+  assert_eq!(history.matches("<dt>address</dt>").count(), 2);
+}
+
 // CAT-21 😺 - END

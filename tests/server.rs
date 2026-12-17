@@ -264,6 +264,7 @@ fn inscription_page() {
       },
       id: inscription,
       index_cat21: false, // CAT-21 😺
+      latest_moves: None,
       number: 0,
       next: None,
       output: Some(TxOut {

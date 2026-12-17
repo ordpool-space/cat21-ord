@@ -1502,4 +1502,85 @@ fn cat_history_links_resolve_and_only_the_owner_row_is_current_owner() {
   assert_eq!(history.matches("<dt>address</dt>").count(), 2);
 }
 
+/// A cat index built without history gets the same cat history from
+/// `index backfill-history` as an index that recorded it from the start.
+#[test]
+fn backfilled_cat_history_matches_recorded_cat_history() {
+  let core = mockcore::spawn();
+  core.mine_blocks(2);
+
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let move_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(3, 1, 0, Witness::new())],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  core.broadcast_tx(TransactionTemplate {
+    inputs: &[(4, 1, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let tempdir = TempDir::new().unwrap();
+  let backfilled = tempdir.path().join("backfilled.redb");
+  let recorded = tempdir.path().join("recorded.redb");
+
+  CommandBuilder::new(format!(
+    "--index {} --index-cat21 --index-sats index update",
+    backfilled.display()
+  ))
+  .core(&core)
+  .run_and_extract_stdout();
+
+  CommandBuilder::new(format!(
+    "--index {} --index-cat21 --index-sats index backfill-history",
+    backfilled.display()
+  ))
+  .core(&core)
+  .stdout_regex(".*")
+  .run_and_extract_stdout();
+
+  let history = |index: &Path| {
+    let ord = TestServer::spawn_with_args(
+      &core,
+      &[
+        "--index",
+        index.to_str().unwrap(),
+        "--index-cat21",
+        "--index-sats",
+        "--index-inscription-history",
+      ],
+    );
+    let cat = ord.json_request(format!("/history/cat/{mint_txid}i0"));
+    assert_eq!(cat.status(), StatusCode::OK);
+    let transaction = ord.json_request(format!("/history/tx/{move_txid}"));
+    assert_eq!(transaction.status(), StatusCode::OK);
+    (cat.text().unwrap(), transaction.text().unwrap())
+  };
+
+  let (recorded_cat, recorded_transaction) = history(&recorded);
+  let (backfilled_cat, backfilled_transaction) = history(&backfilled);
+
+  assert_eq!(
+    recorded_cat.matches(r#""created":"#).count(),
+    3,
+    "{recorded_cat}"
+  );
+  assert_eq!(
+    recorded_cat.matches(r#""created":true"#).count(),
+    1,
+    "{recorded_cat}"
+  );
+  assert_eq!(backfilled_cat, recorded_cat);
+  assert_eq!(backfilled_transaction, recorded_transaction);
+}
+
 // CAT-21 😺 - END

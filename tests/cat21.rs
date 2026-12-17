@@ -1358,4 +1358,98 @@ fn offer_accept_for_cat_utxo_with_bonus_cat_refuses_an_unnamed_cat() {
     .run_and_extract_stdout();
   }
 }
+/// With `--index-inscription-history`, every cat move is a history row: cats
+/// are inscriptions to the index, so the upstream recorder covers them as is.
+#[test]
+fn cat_moves_are_recorded_with_inscription_history() {
+  let core = mockcore::spawn();
+  core.mine_blocks(2);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-inscription-history"]);
+
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A real envelope is not a cat and leaves no row in cat mode.
+  let envelope_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(
+      2,
+      0,
+      0,
+      envelope(&[b"ord", &[1], b"text/plain", &[], b"hello"]),
+    )],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A plain move: locktime 0, no bonus cat.
+  let move_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(3, 1, 0, Witness::new())],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A move with nLockTime=21: the cat moves and a bonus cat is minted.
+  let bonus_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(5, 1, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let mint = InscriptionId {
+    txid: mint_txid,
+    index: 0,
+  };
+
+  // The text layer renames `inscription` to `cat` in JSON keys.
+  let history = |path: String| {
+    let response = ord.json_request(path);
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_str::<serde_json::Value>(&response.text().unwrap()).unwrap()["moves"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|m| {
+        (
+          m["height"].as_u64().unwrap(),
+          m["txid"].as_str().unwrap().to_string(),
+          m["cat_id"].as_str().unwrap().to_string(),
+          m["created"].as_bool().unwrap(),
+        )
+      })
+      .collect::<Vec<_>>()
+  };
+
+  let bonus = InscriptionId {
+    txid: bonus_txid,
+    index: 0,
+  };
+
+  pretty_assert_eq!(
+    history(format!("/history/inscription/{mint}")),
+    [
+      (3, mint_txid.to_string(), mint.to_string(), true),
+      (5, move_txid.to_string(), mint.to_string(), false),
+      (6, bonus_txid.to_string(), mint.to_string(), false),
+    ]
+  );
+
+  // The moved cat and the bonus cat, in the order ord places them.
+  let mut bonus_moves = history(format!("/history/tx/{bonus_txid}"));
+  bonus_moves.sort();
+  let mut expected = vec![
+    (6, bonus_txid.to_string(), mint.to_string(), false),
+    (6, bonus_txid.to_string(), bonus.to_string(), true),
+  ];
+  expected.sort();
+  pretty_assert_eq!(bonus_moves, expected);
+
+  assert!(history(format!("/history/tx/{envelope_txid}")).is_empty());
+}
+
 // CAT-21 😺 - END

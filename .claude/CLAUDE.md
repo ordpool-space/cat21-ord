@@ -71,6 +71,7 @@ Why: every changed line is a potential conflict when upstream changes are brough
 | `--index-cat21` | REQUIRED, enables CAT-21 indexing mode |
 | `--index-sats` | REQUIRED, sat tracking for ordinal theory |
 | `--index-addresses` | recommended, address lookups |
+| `--index-inscription-history` | optional, records every cat mint and move (`FORK.md`, Changes Pending Upstream); only on a freshly built index |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
 | `server --max-concurrent-requests <N>` | optional. Default with `--index-cat21`: twice the CPU cores |
 | `server --max-queued-requests <N>` | optional. Default with `--index-cat21`: the value of `--max-concurrent-requests`; requests beyond running plus waiting get 503 with `Retry-After` |

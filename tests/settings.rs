@@ -25,6 +25,7 @@ fn default() {
   "index_addresses": false,
   "index_cache_size": \d+,
   "index_cat21": false,
+  "index_inscription_history": false,
   "index_runes": false,
   "index_sats": false,
   "index_transactions": false,

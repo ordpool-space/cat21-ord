@@ -7,7 +7,7 @@ This mapping is binding (see `.claude/CLAUDE.md`, "RULE: the CAT-21 mapping is b
 | Source | Version |
 |---|---|
 | CAT-21 protocol spec | `ordpool-space/cat21` `README.md` at `f17b5af` |
-| ord (upstream) | `ordinals/ord` 0.29.2 at `5a0d2d77`, merged into `index-cat21` (`git merge-base index-cat21 upstream/master`, `git describe` `0.29.2`) |
+| ord (upstream) | `ordinals/ord` master at `25bed9fe` (0.29.2 plus ordinals/ord#4591), merged into `index-cat21` (`git merge-base index-cat21 upstream/master`, `git describe` `0.29.2-4-g25bed9fe`) |
 | CAT-21 renderer | `ordpool-space/ordpool-parser` `src/cat21/**`, compared at `24b9177cf9aeac915a1bc038160141995d81d05d` |
 | This repo | `index-cat21` at `d0eb70a397e91336afe0c30bde024809b372fb6e` (line numbers below) |
 

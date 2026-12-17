@@ -1450,6 +1450,12 @@ fn cat_moves_are_recorded_with_inscription_history() {
   pretty_assert_eq!(bonus_moves, expected);
 
   assert!(history(format!("/history/tx/{envelope_txid}")).is_empty());
+
+  // The text layer turns the transaction page's section into "Cat Moves".
+  ord.assert_response_regex(
+    format!("/tx/{move_txid}"),
+    format!(r".*<h2>Cat Moves</h2>.*<a href=/cat/{mint}>Cat 0</a>.*"),
+  );
 }
 
 // CAT-21 😺 - END

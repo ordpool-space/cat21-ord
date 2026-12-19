@@ -98,7 +98,7 @@ With `--index-cat21` the server bounds its own load (`src/subcommand/server/load
 
 Commits on `index-cat21` that change stock ord behaviour, independent of `--index-cat21`, and are offered upstream. Drop or replace each one at the next upstream merge, depending on what upstream did.
 
-None at the moment.
+- **Regtest block reward** (`Use regtest subsidy halving interval for block reward`): the updater takes the coinbase reward from `Chain::subsidy`, which halves every 150 blocks on regtest as in Bitcoin Core, so a cat or inscription spent as fee from regtest height 150 on lands in the coinbase and not on the null outpoint. Mainnet, testnet3, testnet4 and signet keep the 210,000-block interval, so their rewards and sat numbers are unchanged. mockcore mines the subsidy Bitcoin Core would mine. Pinned by `chain::tests::subsidy`, the two `inscription_spent_as_fee_*` tests in `src/index.rs`, and `tests/cat21.rs` `cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinbase`.
 
 The ord binary on the production server is built from an older `index-cat21` whose `ord wallet offer accept` takes a single `--inscription` and accepts further inscriptions on the same sat (`a4661e9f`). The production server does not run `offer accept`, so the index and the server's answers are unaffected by it.
 

@@ -1358,4 +1358,67 @@ fn offer_accept_for_cat_utxo_with_bonus_cat_refuses_an_unnamed_cat() {
     .run_and_extract_stdout();
   }
 }
+
+#[test]
+fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinbase() {
+  for args in [
+    &["--regtest", "--index-cat21"][..],
+    &["--regtest", "--index-cat21", "--index-sats"][..],
+  ] {
+    let core = mockcore::builder().network(Network::Regtest).build();
+    core.mine_blocks(1);
+
+    let ord = TestServer::spawn_with_args(&core, args);
+
+    // Mint a cat onto a 15,000-sat output.
+    let cat_txid = core.broadcast_tx(TransactionTemplate {
+      inputs: &[(1, 0, 0, Witness::new())],
+      lock_time: 21,
+      outputs: 2,
+      output_values: &[15_000, 50 * COIN_VALUE - 15_000],
+      ..default()
+    });
+
+    core.mine_blocks(148);
+
+    // The next block is at height 150, the first regtest halving. A mint
+    // funded by a 50 BTC coin and the cat coin pays the whole cat coin as
+    // fee, so the cat's sat goes to the miner.
+    let mint_txid = core.broadcast_tx(TransactionTemplate {
+      inputs: &[(3, 0, 0, Witness::new()), (2, 1, 0, Witness::new())],
+      lock_time: 21,
+      outputs: 1,
+      fee: 15_000,
+      ..default()
+    });
+
+    let coinbase = core.mine_blocks(1)[0].txdata[0].clone();
+
+    assert_eq!(coinbase.output[0].value.to_sat(), 25 * COIN_VALUE + 15_000);
+
+    let cat = |txid: Txid| {
+      let response = ord.json_request(format!("/inscription/{}", InscriptionId { txid, index: 0 }));
+      assert_eq!(response.status(), StatusCode::OK);
+      serde_json::from_str::<serde_json::Value>(&response.text().unwrap()).unwrap()
+    };
+
+    let spent = cat(cat_txid);
+
+    assert_eq!(
+      spent["satpoint"],
+      format!("{}:0:{}", coinbase.compute_txid(), 25 * COIN_VALUE)
+    );
+
+    if args.contains(&"--index-sats") {
+      assert_eq!(spent["sat"], 50 * COIN_VALUE);
+
+      let response = ord.json_request(format!("/sat/{}", 50 * COIN_VALUE));
+      assert_eq!(response.status(), StatusCode::OK);
+      let sat = serde_json::from_str::<serde_json::Value>(&response.text().unwrap()).unwrap();
+      assert_eq!(sat["satpoint"], spent["satpoint"]);
+    }
+
+    assert_eq!(cat(mint_txid)["satpoint"], format!("{mint_txid}:0:0"));
+  }
+}
 // CAT-21 😺 - END

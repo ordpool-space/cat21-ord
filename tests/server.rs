@@ -250,6 +250,7 @@ fn inscription_page() {
     format!("/inscription/{inscription}"),
     Chain::Mainnet,
     InscriptionHtml {
+      block_hash: String::new(), // CAT-21 😺
       chain: Chain::Mainnet,
       charms: 0,
       child_count: 0,
@@ -262,6 +263,7 @@ fn inscription_page() {
         ..default()
       },
       id: inscription,
+      index_cat21: false, // CAT-21 😺
       number: 0,
       next: None,
       output: Some(TxOut {
@@ -283,7 +285,50 @@ fn inscription_page() {
       timestamp: "1970-01-01 00:00:02+00:00"
         .parse::<DateTime<Utc>>()
         .unwrap(),
+      weight: 0,       // CAT-21 😺
+      size: 0,         // CAT-21 😺
+      minted_by: None, // CAT-21 😺
     },
+  );
+}
+
+#[test]
+fn inscription_page_uses_image_content_as_og_image() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  create_wallet(&core, &ord);
+
+  core.mine_blocks(1);
+
+  let output = CommandBuilder::new("wallet inscribe --fee-rate 1 --file foo.png")
+    .write("foo.png", "foo")
+    .core(&core)
+    .ord(&ord)
+    .run_and_deserialize_output::<Batch>();
+
+  core.mine_blocks(1);
+
+  let inscription = output.inscriptions[0].id;
+
+  ord.assert_response_regex(
+    format!("/inscription/{inscription}"),
+    format!(".*<meta property=og:image content='https://[^/]+/content/{inscription}'>.*"),
+  );
+}
+
+#[test]
+fn inscription_page_uses_favicon_as_og_image_for_non_image_content() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  create_wallet(&core, &ord);
+
+  let (inscription, _) = inscribe(&core, &ord);
+
+  ord.assert_response_regex(
+    format!("/inscription/{inscription}"),
+    ".*<meta property=og:image content='https://[^/]+/static/favicon.png'>.*",
   );
 }
 
@@ -598,6 +643,18 @@ fn expected_sat_time_is_rounded() {
   TestServer::spawn_with_args(&core, &[]).assert_response_regex(
     "/sat/2099999997689999",
     r".*<dt>timestamp</dt><dd><time>.* \d+:\d+:\d+ UTC</time> \(expected\)</dd>.*",
+  );
+}
+
+#[test]
+fn sat_page_shows_luck() {
+  let core = mockcore::spawn();
+
+  core.mine_blocks(1);
+
+  TestServer::spawn_with_args(&core, &["--index-sats"]).assert_response_regex(
+    "/sat/0",
+    r#".*<dt>luck</dt><dd><span title="1 in 2048">11</span></dd>.*"#,
   );
 }
 

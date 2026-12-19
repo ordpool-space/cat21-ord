@@ -1,0 +1,312 @@
+# Lines naming mempool.space that scripts/check-mempool-space.sh permits.
+# Format: <path>|<exact trimmed line>|<reason>. Every entry is upstream ord text (ordinals/ord), kept unchanged.
+CHANGELOG.md|- Link donation addresses to mempool.space ([#1510](https://github.com/ordinals/ord/pull/1510) by [casey](https://github.com/casey))|upstream ord changelog, unchanged
+README.md|[bc1qguzk63exy7h5uygg8m2tcenca094a8t464jfyvrmr0s6wkt74wls3zr5m3](https://mempool.space/address/bc1qguzk63exy7h5uygg8m2tcenca094a8t464jfyvrmr0s6wkt74wls3zr5m3).|upstream ord README donation link, unchanged
+docs/po/ar.po|" [bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)"|upstream ord docs translation, unchanged
+docs/po/ar.po|"The donation address for Bitcoin is [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt). The donation address for inscriptions is "|upstream ord docs translation, unchanged
+docs/po/ar.po|"[bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/ar.po|"التبرع بعمله البيتكوين:[bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt)\n"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "If you want to track the status of your transaction you can copy the `Transaction Id (Txid)` and paste that into [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "Sparrow wallet is not showing a transaction/UTXO, but I can see it on mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "To track the status of your transaction you can right-click on it,  select `Copy Transaction ID` and then paste that transaction id into [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "Wait for the reveal transaction to be mined. You can check the status of the commit and reveal transactions using  [the mempool.space block explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "You should set an appropriate transaction fee, Sparrow will usually recommend a reasonable one, but you can also check [mempool.space](https://mempool.space) to see what the recommended fee rate is for sending a transaction."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgid "agrees with the block count on a block explorer like [the mempool.space block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so you should leave `bitcoind` running in the background when you're using `ord`."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "إذا كنت ترغب في تتبع حالة الصفقة، يمكنك نسخ معرف الصفقة `Transaction Id (Txid)` ولصقه في [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "إنتظر حتى يتم تعدين المعاملة. يمكنك التحقق منها من خلال[the mempool.space block explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "لتتبع حالة صفقتك، يمكنك النقر بزر الماوس الأيمن عليها، ثم اختيار `Copy Transaction ID` ومن ثم لصق هذا المعرف في [mempool.space](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "محفظة Sparrow لا تعرض صفقة/UTXO، ولكن يمكنني رؤيتها على mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "يتم قبول عدد البلوكات من خلال المتصفح مثل [the mempool.space block explorer](https://mempool.space/).ال `ord` يتفاعل مع `bitcoind` لذالك يجب أن تبقي النود فعال بلخلفيه عند استعمالك له."|upstream ord docs translation, unchanged
+docs/po/ar.po|msgstr "يجب أن تحدد رسوم الصفقة المناسبة، عادةً ما يقترح Sparrow معدل رسوم معقول، ولكن يمكنك أيضًا التحقق من [mempool.space](https://mempool.space) لمعرفة ما هو معدل الرسوم الموصي به لإرسال الصفقة."|upstream ord docs translation, unchanged
+docs/po/de.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/de.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/de.po|"Transaktions-ID dann in [mempool.space](https://mempool.space) einfügen."|upstream ord docs translation, unchanged
+docs/po/de.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/de.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/de.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/de.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/de.po|"[mempool.space](https://mempool.space) nachsehen, um zu erfahren, was die "|upstream ord docs translation, unchanged
+docs/po/de.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/de.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/de.po|"`Transaction Id (Txid)` kopieren und in [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/de.po|"aber auf mempool.space sehen können!"|upstream ord docs translation, unchanged
+docs/po/de.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/de.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/de.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/de.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/de.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/de.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/de.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/de.po|"space Block Explorer](https://mempool.space/) überein. `ord` interagiert mit "|upstream ord docs translation, unchanged
+docs/po/de.po|"space](https://mempool.space/) überprüfen."|upstream ord docs translation, unchanged
+docs/po/es.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/es.po|"(https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/es.po|"Es necesario fijar una comisión de transacción adecuada; Sparrow normalmente sugerirá una adecuada, aunque también puedes ir a [mempool.space](https://mempool.space) para conocer "|upstream ord docs translation, unchanged
+docs/po/es.po|"Espera a que la transacción de revelación sea minada. Puedes verificar el estado de las transacciones de compromiso y revelación usando el [explorador de bloques mempool.space]"|upstream ord docs translation, unchanged
+docs/po/es.po|"La dirección de donaciones en Bitcoin es [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/es.po|"Si deseas rastrear el estado de tu transacción, puedes copiar el `Transaction (txid)` (Identificador de la Transacción (Txid)) y pegarlo en [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/es.po|"The donation address for Bitcoin is [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/es.po|"To track the status of your transaction you can right-click on it,  select `Copy Transaction ID` and then paste that transaction id into [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/es.po|"Wait for the reveal transaction to be mined. You can check the status of the commit and reveal transactions using  [the mempool.space block explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/es.po|"You should set an appropriate transaction fee, Sparrow will usually recommend a reasonable one, but you can also check [mempool.space](https://mempool.space) to see what the "|upstream ord docs translation, unchanged
+docs/po/es.po|"[explorador de bloques mempool.space](https://mempool.space/). `ord` interactúa\n"|upstream ord docs translation, unchanged
+docs/po/es.po|"agrees with the block count on a block explorer like [the mempool.space block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so you should leave `bitcoind` "|upstream ord docs translation, unchanged
+docs/po/es.po|"de [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/es.po|"mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "If you want to track the status of your transaction you can copy the `Transaction Id (Txid)` and paste that into [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "Sparrow wallet is not showing a transaction/UTXO, but I can see it on mempool.space!"|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgid "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgstr "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgstr "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgstr "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgstr "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/es.po|msgstr "¡El monedero Sparrow no está mostrando una transacción/UTXO, pero puedo verla en mempool.space!"|upstream ord docs translation, unchanged
+docs/po/fil.po|"(https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/fil.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/fil.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/fil.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fil.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fil.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fil.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fil.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/fil.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/fil.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/fil.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/fil.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/fil.po|"explorer](https://mempool.space/). Nakikipag-ugnayan ang `ord` sa "|upstream ord docs translation, unchanged
+docs/po/fil.po|"explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/fil.po|"ito sa mempool.space!"|upstream ord docs translation, unchanged
+docs/po/fil.po|"kopyahin ang `Transaction Id (Txid)` at i-paste iyon sa [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/fil.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/fil.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/fil.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/fil.po|"ng commit at i-reveal ang mga transaksyon gamit ang [mempool.space block "|upstream ord docs translation, unchanged
+docs/po/fil.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/fil.po|"space](https://mempool.space) upang makita kung ano ang inirerekomendang "|upstream ord docs translation, unchanged
+docs/po/fil.po|"transaction id sa [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/fil.po|"tumutugma sa bilang ng mga bloke tulad nalamang ng [mempool.space block "|upstream ord docs translation, unchanged
+docs/po/fr.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/fr.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/fr.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fr.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fr.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fr.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/fr.po|"[l’explorateur de blocs mempool.space](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/fr.po|"[mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/fr.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/fr.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/fr.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/fr.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/fr.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/fr.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/fr.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/fr.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/fr.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/fr.po|"space](https://mempool.space) pour voir quel taux de frais est recommandé "|upstream ord docs translation, unchanged
+docs/po/fr.po|"space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/fr.po|"space](https://mempool.space/). `ord` interagit avec `bitcoind`, il faut "|upstream ord docs translation, unchanged
+docs/po/fr.po|"voir sur mempool.space !"|upstream ord docs translation, unchanged
+docs/po/hi.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/hi.po|"(https://mempool.space/) का उपयोग करके प्रतिबद्धता स्थिति की जांच और लेनदेन का खुलासा कर "|upstream ord docs translation, unchanged
+docs/po/hi.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/hi.po|"(https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"[the mempool.space block explorer](https://mempool.space/) "|upstream ord docs translation, unchanged
+docs/po/hi.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/hi.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/hi.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/hi.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/hi.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/hi.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/hi.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/hi.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/hi.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/hi.po|"का चयन करें और फिर उस लेनदेन आईडी को [mempool.space](https://mempool.space) में पेस्ट कर दें।"|upstream ord docs translation, unchanged
+docs/po/hi.po|"की प्रतिलिपि बना सकते हैं और उसे [mempool.space](https://mempool.space) में पेस्ट कर सकते हैं"|upstream ord docs translation, unchanged
+docs/po/hi.po|"प्रकट लेन-देन के खनन होने की प्रतीक्षा करें। आप [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/hi.po|"स्पैरो वॉलेट transaction/UTXO नहीं दर्शा रहा है, लेकिन मैं इसे mempool.space पर देख सकता हूँ!"|upstream ord docs translation, unchanged
+docs/po/hi.po|[mempool.space](https://mempool.space) पर देख सकते हैं।"|upstream ord docs translation, unchanged
+docs/po/it.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/it.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/it.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/it.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/it.po|"[bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt). "|upstream ord docs translation, unchanged
+docs/po/it.po|"[bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/it.po|"[mempool.space](https://mempool.space) per vedere qual è la tariffa raccomandata "|upstream ord docs translation, unchanged
+docs/po/it.po|"[mempool.space](https://mempool.space) to see what the recommended fee rate "|upstream ord docs translation, unchanged
+docs/po/it.po|"[mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/it.po|"[mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/it.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/it.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/it.po|"block explorer](https://mempool.space/). `ord` interagisce con `bitcoind`, quindi "|upstream ord docs translation, unchanged
+docs/po/it.po|"commit and reveal transactions using  [the mempool.space block "|upstream ord docs translation, unchanged
+docs/po/it.po|"concorda con il conteggio dei blocchi su un block explorer come [mempool.space "|upstream ord docs translation, unchanged
+docs/po/it.po|"di mempool.space](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/it.po|"explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/it.po|"in [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/it.po|"in [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/it.po|"la vedo su mempool.space!"|upstream ord docs translation, unchanged
+docs/po/it.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ja.po|"(https://mempool.space)'に貼り付けます。"|upstream ord docs translation, unchanged
+docs/po/ja.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/ja.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ja.po|"(https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"Sparrowウォレットは取引/UTXOを表示していませんが、mempool.spaceでを見ました"|upstream ord docs translation, unchanged
+docs/po/ja.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/ja.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/ja.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/ja.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/ja.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space block explorer]（https://mempool.space/)は取引の状態をチェック"|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space/)のようにブロックを記述する...`ord`は'bitcoind'と相互作用するの"|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"mempool.space/tx/"|upstream ord docs translation, unchanged
+docs/po/ja.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/ja.po|"きます,そして、この取引idを[mempool.space]（https://mempool.space)に貼り付け"|upstream ord docs translation, unchanged
+docs/po/ja.po|"します。しかし、[mempool.space]を見て、(https://mempool.space)送信トランザク"|upstream ord docs translation, unchanged
+docs/po/ja.po|"ブロックチェーンブラウザのように[the mempool.space block explorer]（https://"|upstream ord docs translation, unchanged
+docs/po/ja.po|"取引状態を追跡したいなら、『Transaction Id(Txid)をコピーして[mempool.space]"|upstream ord docs translation, unchanged
+docs/po/ko.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/ko.po|"(https://mempool.space)에 붙여넣기 하면 된다."|upstream ord docs translation, unchanged
+docs/po/ko.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ko.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ko.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ko.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ko.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/ko.po|"[mempool.space block explorer](https://mempool.space/)와 같은 블록 탐색기의 "|upstream ord docs translation, unchanged
+docs/po/ko.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/ko.po|"`Copy Transaction ID`를 선택한 다음 해당 트랜잭션 ID를 [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/ko.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/ko.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/ko.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/ko.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/ko.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ko.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/ko.po|"mempool.space/)를 사용하여 커밋 및 리빌 트랜잭션의 상태를 확인할 수 있다."|upstream ord docs translation, unchanged
+docs/po/ko.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/ko.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/ko.po|"space](https://mempool.space)에 붙여넣으면 된다"|upstream ord docs translation, unchanged
+docs/po/ko.po|"space](https://mempool.space)에서 확인할 수도 있다."|upstream ord docs translation, unchanged
+docs/po/ko.po|"리빌 트랜잭션이 채굴될 때까지 기다린다. [Mempool.space 블록 탐색기](https://"|upstream ord docs translation, unchanged
+docs/po/ko.po|"스패로우 지갑에 트랜잭션/UTXO가 표시되지 않지만, 나는 mempool.space에서는 볼 "|upstream ord docs translation, unchanged
+docs/po/nl.po|"... en overeenkomt met de blokteller op een block explorer zoals [de mempool.space block explorer](https://mempool.space/). `ord` interacteert met `bitcoind`, dus je moet "|upstream ord docs translation, unchanged
+docs/po/nl.po|"Het donatieadres voor Bitcoin is [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/nl.po|"Je zou een passende transactievergoeding moeten instellen. Sparrow raadt meestal een redelijke vergoeding aan, maar je kunt ook [mempool.space](https://mempool.space) raadplegen om "|upstream ord docs translation, unchanged
+docs/po/nl.po|"The donation address for Bitcoin is [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/nl.po|"To track the status of your transaction you can right-click on it,  select `Copy Transaction ID` and then paste that transaction id into [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/nl.po|"Wacht totdat de reveal-transactie is gemined. Je kunt de status van de commit- en reveal-transacties controleren met behulp van [de mempool.space block explorer](https://mempool."|upstream ord docs translation, unchanged
+docs/po/nl.po|"You should set an appropriate transaction fee, Sparrow will usually recommend a reasonable one, but you can also check [mempool.space](https://mempool.space) to see what the "|upstream ord docs translation, unchanged
+docs/po/nl.po|"[mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/nl.po|"agrees with the block count on a block explorer like [the mempool.space block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so you should leave `bitcoind` "|upstream ord docs translation, unchanged
+docs/po/nl.po|"mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "If you want to track the status of your transaction you can copy the `Transaction Id (Txid)` and paste that into [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "Sparrow wallet is not showing a transaction/UTXO, but I can see it on mempool.space!"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "Wait for the reveal transaction to be mined. You can check the status of the commit and reveal transactions using  [the mempool.space block explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgid "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "Als je de status van je transactie wilt volgen, kun je de `Transaction Id (Txid)` kopiëren en deze in [mempool.space](https://mempool.space) plakken."|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "Sparrow Wallet toont geen transactie/UTXO, maar ik kan het zien op mempool.space!"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/nl.po|msgstr "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"A carteira Sparrow não mostra uma transação/UTXO, mas posso ver em mempool.space!"|upstream ord docs translation, unchanged
+docs/po/pt.po|"Para rastrear o status da sua transação, você pode clicar com o botão direito sobre ela, selecionar `Copy Transaction ID` e colar o ID da transação no [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/pt.po|"Se quiser acompanhar o status da sua transação, você pode copiar o `Transaction Id (Txid)` e colá-lo em [mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/pt.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"[bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt). "|upstream ord docs translation, unchanged
+docs/po/pt.po|"[bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/pt.po|"[mempool.space](https://mempool.space) para ver qual é a taxa de taxa recomendada para o envio de uma transação no momento."|upstream ord docs translation, unchanged
+docs/po/pt.po|"[mempool.space](https://mempool.space) to see what the recommended fee rate "|upstream ord docs translation, unchanged
+docs/po/pt.po|"[mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/pt.po|"[mempool.space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/pt.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/pt.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/pt.po|"commit and reveal transactions using  [the mempool.space block "|upstream ord docs translation, unchanged
+docs/po/pt.po|"de blocos mempool.space](https://mempool.space/). `ord` interage com `bitcoind`, "|upstream ord docs translation, unchanged
+docs/po/pt.po|"explorer](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/pt.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/pt.po|"mempool.space](https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ru.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/ru.po|"The donation address for Bitcoin is [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/ru.po|"To track the status of your transaction you can right-click on it,  select `Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/ru.po|"Wait for the reveal transaction to be mined. You can check the status of the commit and reveal transactions using  [the mempool.space block explorer](https://"|upstream ord docs translation, unchanged
+docs/po/ru.po|"You should set an appropriate transaction fee, Sparrow will usually recommend a reasonable one, but you can also check [mempool.space](https://mempool.space) "|upstream ord docs translation, unchanged
+docs/po/ru.po|"[bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0)."|upstream ord docs translation, unchanged
+docs/po/ru.po|"agrees with the block count on a block explorer like [the mempool.space block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so you should "|upstream ord docs translation, unchanged
+docs/po/ru.po|"mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/ru.po|"space](https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/ru.po|"Адрес для пожертвований в Bitcoin [bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/ru.po|"Вы должны установить соответствующую плату за транзакцию, обычно Sparrow рекомендует разумную, но вы также можете проверить [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/ru.po|"Дождитесь, пока транзакция reveal будет добыта. Проверить статус транзакций commit и reveal можно с помощью [mempool.space block explorer](https://mempool."|upstream ord docs translation, unchanged
+docs/po/ru.po|"совпадает с количеством блоков в обозревателе блоков, например [в mempool.space block explorer](https://mempool.space/). `ord` взаимодействует с `bitcoind`, "|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "If you want to track the status of your transaction you can copy the `Transaction Id (Txid)` and paste that into [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "Sparrow wallet is not showing a transaction/UTXO, but I can see it on mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgid "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "Sparrow wallet не показывает транзакцию/UTXO, но я вижу ее в mempool.space!"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)"|upstream ord docs translation, unchanged
+docs/po/ru.po|msgstr "Если вы хотите отслеживать статус вашей транзакции, вы можете скопировать `Transaction Id (Txid)` и вставить его в [mempool.space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/zh.po|"(https://mempool.space)."|upstream ord docs translation, unchanged
+docs/po/zh.po|"(https://mempool.space/)."|upstream ord docs translation, unchanged
+docs/po/zh.po|"(https://mempool.space/)来检查交易的状态。"|upstream ord docs translation, unchanged
+docs/po/zh.po|"(https://mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"[mempool.space](https://mempool.space) 以查看发送交易的推荐费率。"|upstream ord docs translation, unchanged
+docs/po/zh.po|"`Copy Transaction ID` and then paste that transaction id into [mempool.space]"|upstream ord docs translation, unchanged
+docs/po/zh.po|"`Transaction Id (Txid)` and paste that into [mempool.space](https://mempool."|upstream ord docs translation, unchanged
+docs/po/zh.po|"agrees with the block count on a block explorer like [the mempool.space "|upstream ord docs translation, unchanged
+docs/po/zh.po|"block explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so "|upstream ord docs translation, unchanged
+docs/po/zh.po|"commit and reveal transactions using  [the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/zh.po|"mempool.space!"|upstream ord docs translation, unchanged
+docs/po/zh.po|"mempool.space) to see what the recommended fee rate is for sending a "|upstream ord docs translation, unchanged
+docs/po/zh.po|"mempool.space/address/"|upstream ord docs translation, unchanged
+docs/po/zh.po|"recommend a reasonable one, but you can also check [mempool.space](https://"|upstream ord docs translation, unchanged
+docs/po/zh.po|"space](https://mempool.space)"|upstream ord docs translation, unchanged
+docs/po/zh.po|"像区块链浏览器[the mempool.space block explorer](https://mempool.space/)一样"|upstream ord docs translation, unchanged
+docs/po/zh.po|"在等待reveal交易被记录的同时，你可以使用[the mempool.space block explorer]"|upstream ord docs translation, unchanged
+docs/po/zh.po|"易 id 粘贴到 [mempool.space](https://mempool.space)。"|upstream ord docs translation, unchanged
+docs/po/zh.po|msgstr "Sparrow钱包没有显示交易/UTXO，但我在mempool.space上看到了"|upstream ord docs translation, unchanged
+docs/src/bounty/0.md|[`1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3`](https://mempool.space/address/1PE7u4wbDP2RqfKN6geD1bG57v9Gj9FXm3)|upstream ord docs, unchanged
+docs/src/bounty/1.md|[`145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap`](https://mempool.space/address/145Z7PFHyVrwiMWwEcUmDgFbmUbQSU9aap)|upstream ord docs, unchanged
+docs/src/bounty/2.md|[`1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH`](https://mempool.space/address/1Hyr94uypwWq5CQffaXHvwUMEyBPp3TUZH)|upstream ord docs, unchanged
+docs/src/bounty/3.md|[`17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg`](https://mempool.space/address/17m5rvMpi78zG8RUpCRd6NWWMJtWmu65kg)|upstream ord docs, unchanged
+docs/src/donate.md|[bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt](https://mempool.space/address/bc1q8kt9pyd6r27k2840l8g5d7zshz3cg9v6rfda0m248lva3ve5072q3sxelt). The donation address for inscriptions is [bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0](https://mempool.space/address/bc1qn3map8m9hmk5jyqdkkwlwvt335g94zvxwd9aql7q3vdkdw9r5eyqvlvec0).|upstream ord docs, unchanged
+docs/src/guides/collecting/sparrow-wallet.md|#### Sparrow wallet is not showing a transaction/UTXO, but I can see it on mempool.space!|upstream ord docs, unchanged
+docs/src/guides/collecting/sparrow-wallet.md|If you want to track the status of your transaction you can copy the `Transaction Id (Txid)` and paste that into [mempool.space](https://mempool.space)|upstream ord docs, unchanged
+docs/src/guides/collecting/sparrow-wallet.md|To track the status of your transaction you can right-click on it,  select `Copy Transaction ID` and then paste that transaction id into [mempool.space](https://mempool.space).|upstream ord docs, unchanged
+docs/src/guides/collecting/sparrow-wallet.md|You should set an appropriate transaction fee, Sparrow will usually recommend a reasonable one, but you can also check [mempool.space](https://mempool.space) to see what the recommended fee rate is for sending a transaction.|upstream ord docs, unchanged
+docs/src/guides/wallet.md|agrees with the block count on a block explorer like [the mempool.space block|upstream ord docs, unchanged
+docs/src/guides/wallet.md|commit and reveal transactions using  [the mempool.space block|upstream ord docs, unchanged
+docs/src/guides/wallet.md|explorer](https://mempool.space/). `ord` interacts with `bitcoind`, so you|upstream ord docs, unchanged
+docs/src/guides/wallet.md|explorer](https://mempool.space/).|upstream ord docs, unchanged
+docs/src/inscriptions/burning.md|[b42f0d8a3277ce6a7e564fec8f5579f76bc19cb24f8eff565ebb81a4c2f94683](https://mempool.space/tx/b42f0d8a3277ce6a7e564fec8f5579f76bc19cb24f8eff565ebb81a4c2f94683)|upstream ord docs, unchanged

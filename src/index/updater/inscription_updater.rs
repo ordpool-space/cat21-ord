@@ -31,6 +31,8 @@ enum Origin {
     reinscription: bool,
     unbound: bool,
     vindicated: bool,
+    weight: u64, // CAT-21 😺
+    size: u64,   // CAT-21 😺
   },
   Old {
     sequence_number: u32,
@@ -84,7 +86,19 @@ impl InscriptionUpdater<'_, '_> {
       .map(|txout| txout.value.to_sat())
       .sum::<u64>();
 
-    let envelopes = ParsedEnvelope::from_transaction(tx);
+    // CAT-21 😺 - START
+    let envelopes = if index.settings.index_cat21() {
+      // Only index nLockTime=21 transactions as fake inscriptions.
+      // Real inscriptions are completely ignored.
+      if tx.lock_time.to_consensus_u32() == 21 {
+        vec![ParsedEnvelope::default()]
+      } else {
+        vec![]
+      }
+    } else {
+      ParsedEnvelope::from_transaction(tx)
+    };
+    // CAT-21 😺 - END
     let has_new_inscriptions = !envelopes.is_empty();
     let mut envelopes = envelopes.into_iter().peekable();
 
@@ -200,16 +214,25 @@ impl InscriptionUpdater<'_, '_> {
           inscription_id,
           offset,
           origin: Origin::New {
-            cursed: curse.is_some() && !jubilant,
+            // CAT-21 😺 - START
+            // A cat is never cursed: every cat gets the next positive number,
+            // a bonus cat on an already catted sat included. Curses are an ord
+            // concept for real inscriptions and do not apply to cats.
+            cursed: curse.is_some() && !jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
             fee: 0,
             gallery: !inscription.payload.properties().gallery.is_empty(),
-            hidden: inscription.payload.hidden(),
+            hidden: !index.settings.index_cat21() && inscription.payload.hidden(), // CAT-21 😺: cats are never hidden
             parents: inscription.payload.parents(),
             reinscription: inscribed_offsets.contains_key(&offset),
             unbound: input_value == 0
               || curse == Some(Curse::UnrecognizedEvenField)
               || inscription.payload.unrecognized_even_field,
-            vindicated: curse.is_some() && jubilant,
+            // CAT-21 😺 - START
+            vindicated: curse.is_some() && jubilant && !index.settings.index_cat21(),
+            // CAT-21 😺 - END
+            weight: tx.weight().to_wu(),  // CAT-21 😺
+            size: tx.total_size() as u64, // CAT-21 😺
           },
         });
 
@@ -355,9 +378,9 @@ impl InscriptionUpdater<'_, '_> {
     let mut offset = 0;
     for chunk in input_sat_ranges
       .iter()
-      .flat_map(|slice| slice.chunks_exact(11))
+      .flat_map(|slice| slice.as_chunks::<11>().0)
     {
-      let (start, end) = SatRange::load(chunk.try_into().unwrap());
+      let (start, end) = SatRange::load(*chunk);
       let size = end - start;
       if offset + size > input_offset {
         let n = start + input_offset - offset;
@@ -424,6 +447,8 @@ impl InscriptionUpdater<'_, '_> {
         reinscription,
         unbound,
         vindicated,
+        weight, // CAT-21 😺
+        size,   // CAT-21 😺
       } => {
         let inscription_number = if cursed {
           let number: i32 = self.cursed_inscription_count.try_into().unwrap();
@@ -482,51 +507,52 @@ impl InscriptionUpdater<'_, '_> {
           self.sat_to_sequence_number.insert(&n, &sequence_number)?;
         }
 
-        let parent_sequence_numbers = parents
-          .iter()
-          .map(|parent| {
-            let parent_sequence_number = self
-              .id_to_sequence_number
-              .get(&parent.store())?
-              .unwrap()
-              .value();
+        let mut parent_inscription_ids = Vec::new();
+        let mut parent_sequence_numbers = Vec::new();
 
+        for parent in parents {
+          let Some(entry) = self.id_to_sequence_number.get(&parent.store())? else {
+            continue;
+          };
+
+          let parent_sequence_number = entry.value();
+
+          self
+            .sequence_number_to_children
+            .insert(parent_sequence_number, sequence_number)?;
+
+          let parent_hidden = InscriptionEntry::load(
             self
-              .sequence_number_to_children
-              .insert(parent_sequence_number, sequence_number)?;
+              .sequence_number_to_entry
+              .get(parent_sequence_number)?
+              .unwrap()
+              .value(),
+          )
+          .hidden;
 
-            let parent_hidden = InscriptionEntry::load(
-              self
-                .sequence_number_to_entry
-                .get(parent_sequence_number)?
-                .unwrap()
-                .value(),
-            )
-            .hidden;
-
-            if !parent_hidden {
-              if let Some(old_latest) = self
-                .collection_to_latest_child
-                .get(parent_sequence_number)?
-                .map(|v| v.value())
-              {
-                self
-                  .latest_child_to_collection
-                  .remove(old_latest, parent_sequence_number)?;
-              }
-
-              self
-                .collection_to_latest_child
-                .insert(parent_sequence_number, sequence_number)?;
-
+          if !parent_hidden {
+            if let Some(old_latest) = self
+              .collection_to_latest_child
+              .get(parent_sequence_number)?
+              .map(|v| v.value())
+            {
               self
                 .latest_child_to_collection
-                .insert(sequence_number, parent_sequence_number)?;
+                .remove(old_latest, parent_sequence_number)?;
             }
 
-            Ok(parent_sequence_number)
-          })
-          .collect::<Result<Vec<u32>>>()?;
+            self
+              .collection_to_latest_child
+              .insert(parent_sequence_number, sequence_number)?;
+
+            self
+              .latest_child_to_collection
+              .insert(sequence_number, parent_sequence_number)?;
+          }
+
+          parent_inscription_ids.push(parent);
+          parent_sequence_numbers.push(parent_sequence_number);
+        }
 
         if gallery && !hidden {
           self.gallery_sequence_numbers.insert(sequence_number, ())?;
@@ -538,7 +564,7 @@ impl InscriptionUpdater<'_, '_> {
             charms,
             inscription_id,
             location: (!unbound).then_some(new_satpoint),
-            parent_inscription_ids: parents,
+            parent_inscription_ids,
             sequence_number,
           })?;
         }
@@ -556,6 +582,8 @@ impl InscriptionUpdater<'_, '_> {
             sat,
             sequence_number,
             timestamp: self.timestamp,
+            weight, // CAT-21 😺
+            size,   // CAT-21 😺
           }
           .store(),
         )?;

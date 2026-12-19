@@ -46,22 +46,15 @@ deploy-mainnet-bravo branch='master' remote='ordinals/ord': \
 deploy-mainnet-charlie branch='master' remote='ordinals/ord': \
   (deploy branch remote 'main' 'charlie.ordinals.net')
 
-deploy-signet branch='master' remote='ordinals/ord': \
-  (deploy branch remote 'signet' 'signet.ordinals.net')
-
 deploy-all: \
-  deploy-signet \
   deploy-mainnet-alpha \
   deploy-mainnet-bravo \
   deploy-mainnet-charlie
 
-delete-indices: \
-  (delete-index "signet.ordinals.net") \
-
 delete-index domain:
   ssh root@{{domain}} 'systemctl stop ord && rm -f /var/lib/ord/*/index.redb'
 
-servers := 'alpha bravo charlie signet'
+servers := 'alpha bravo charlie'
 
 initialize-server-keys:
   #!/usr/bin/env bash
@@ -109,40 +102,14 @@ open:
 doc:
   cargo doc --workspace --exclude audit-content-security-policy --exclude audit-cache --open
 
-prepare-release revision='master':
-  #!/usr/bin/env bash
-  set -euxo pipefail
-  git checkout {{ revision }}
-  git pull origin {{ revision }}
-  echo >> CHANGELOG.md
-  git log --pretty='format:- %s' >> CHANGELOG.md
-  $EDITOR CHANGELOG.md
-  $EDITOR Cargo.toml
-  version=`sed -En 's/version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/p' Cargo.toml | head -1`
-  cargo check
-  git checkout -b release-$version
-  git add -u
-  git commit -m "Release $version"
-  gh pr create --web
-
-publish-release revision='master':
-  #!/usr/bin/env bash
-  set -euxo pipefail
-  rm -rf tmp/release
-  git clone --depth 1 https://github.com/ordinals/ord.git tmp/release
-  cd tmp/release
-  git checkout {{ revision }}
-  cargo publish
-  cd ../..
-  rm -rf tmp/release
-
-publish-tag-and-crate revision='master':
+publish revision='master':
   #!/usr/bin/env bash
   set -euxo pipefail
   rm -rf tmp/release
   git clone --depth 1 git@github.com:ordinals/ord.git tmp/release
   cd tmp/release
   git checkout {{revision}}
+  cargo publish --dry-run
   version=`sed -En 's/version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/p' Cargo.toml | head -1`
   git tag -a $version -m "Release $version"
   git push git@github.com:ordinals/ord.git $version

@@ -520,7 +520,7 @@ impl Updater<'_> {
       latest_child_to_collection: &mut latest_child_to_collection,
       lost_sats,
       next_sequence_number,
-      reward: Height(self.height).subsidy(),
+      reward: self.index.settings.chain().subsidy(Height(self.height)),
       sat_to_sequence_number: &mut sat_to_sequence_number,
       sequence_number_to_children: &mut sequence_number_to_children,
       sequence_number_to_entry: &mut sequence_number_to_inscription_entry,
@@ -535,9 +535,10 @@ impl Updater<'_> {
 
     if self.index.index_sats {
       let h = Height(self.height);
-      if h.subsidy() > 0 {
+      let subsidy = self.index.settings.chain().subsidy(h);
+      if subsidy > 0 {
         let start = h.starting_sat();
-        coinbase_inputs.extend(SatRange::store((start.n(), (start + h.subsidy()).n())));
+        coinbase_inputs.extend(SatRange::store((start.n(), (start + subsidy).n())));
         self.sat_ranges_since_flush += 1;
       }
     }
@@ -656,7 +657,13 @@ impl Updater<'_> {
         )?;
       }
 
-      for (vout, output_utxo_entry) in output_utxo_entries.into_iter().enumerate() {
+      for (vout, (txout, output_utxo_entry)) in
+        tx.output.iter().zip(output_utxo_entries).enumerate()
+      {
+        if txout.value == Amount::ZERO && txout.script_pubkey.is_op_return() {
+          continue;
+        }
+
         let vout = u32::try_from(vout).unwrap();
         utxo_cache.insert(OutPoint { txid: *txid, vout }, output_utxo_entry);
       }
@@ -675,8 +682,8 @@ impl Updater<'_> {
         .entry(OutPoint::null())
         .or_insert(UtxoEntryBuf::empty(self.index));
 
-      for chunk in lost_sat_ranges.chunks_exact(11) {
-        let (start, end) = SatRange::load(chunk.try_into().unwrap());
+      for chunk in lost_sat_ranges.as_chunks::<11>().0 {
+        let (start, end) = SatRange::load(*chunk);
         if !Sat(start).common() {
           sat_to_satpoint.insert(
             &start,
@@ -751,7 +758,7 @@ impl Updater<'_> {
     let mut pending_input_sat_range = None;
     let mut input_sat_ranges_iter = input_sat_ranges
       .iter()
-      .flat_map(|slice| slice.chunks_exact(11));
+      .flat_map(|slice| slice.as_chunks::<11>().0);
 
     // Preallocate our temporary array, sized to hold the combined
     // sat ranges from our inputs.  We'll never need more than that
@@ -773,11 +780,9 @@ impl Updater<'_> {
       while remaining > 0 {
         let range = pending_input_sat_range.take().unwrap_or_else(|| {
           SatRange::load(
-            input_sat_ranges_iter
+            *input_sat_ranges_iter
               .next()
-              .expect("insufficient inputs for transaction outputs")
-              .try_into()
-              .unwrap(),
+              .expect("insufficient inputs for transaction outputs"),
           )
         });
 

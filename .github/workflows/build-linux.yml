@@ -1,0 +1,60 @@
+# Builds the ord binary that happysrv runs (Debian 12, glibc 2.36). Nothing is compiled on the server:
+# it receives this artifact, compares the sha256 with this job's log and installs it root-owned
+# (deploy-happyserver/HOWTO.md in ordpool). ubuntu-22.04 ships glibc 2.35 and OpenSSL 3.0, so the
+# binary runs against Debian 12's libc6 and libssl3; the job fails if it needs a newer glibc symbol.
+name: build-linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full commit sha to build
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  ord-x86_64-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check input
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "ref must be a full commit sha"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - name: Build
+        run: cargo build --release --locked --bin ord
+
+      - name: Check and checksum
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REF"
+          max=$(objdump -T target/release/ord | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "highest glibc symbol: $max"
+          printf '%s\n%s\n' "$max" GLIBC_2.36 | sort -CV || { echo "needs glibc newer than 2.36"; exit 1; }
+          mkdir dist
+          cp target/release/ord dist/ord
+          echo "$REF" > dist/COMMIT
+          (cd dist && sha256sum ord > SHA256SUMS)
+          cat dist/SHA256SUMS
+          ldd dist/ord
+          dist/ord --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ord-x86_64-linux-${{ inputs.ref }}
+          path: dist/
+          if-no-files-found: error

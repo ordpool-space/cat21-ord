@@ -162,6 +162,7 @@ pub fn spawn() -> Handle {
 pub struct TransactionTemplate<'a> {
   pub fee: u64,
   pub inputs: &'a [(usize, usize, usize, Witness)],
+  pub lock_time: u32, // CAT-21 😺
   pub op_return: Option<ScriptBuf>,
   pub op_return_index: Option<usize>,
   pub op_return_value: Option<u64>,
@@ -193,6 +194,8 @@ pub struct FundRawTransactionOptions {
   fee_rate: Option<Amount>,
   #[serde(skip_serializing_if = "Option::is_none")]
   change_position: Option<u32>,
+  #[serde(default, rename = "input_weights")]
+  input_weights: Vec<JsonOutPoint>,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, Debug, Serialize)]
@@ -211,6 +214,7 @@ impl Default for TransactionTemplate<'_> {
     Self {
       fee: 0,
       inputs: &[],
+      lock_time: 0, // CAT-21 😺
       op_return: None,
       op_return_index: None,
       op_return_value: None,
@@ -258,7 +262,13 @@ impl Handle {
 
   #[track_caller]
   pub fn mine_blocks(&self, n: u64) -> Vec<Block> {
-    self.mine_blocks_with_subsidy(n, 50 * COIN_VALUE)
+    let mut bitcoin_rpc_data = self.state();
+    let mut blocks = Vec::new();
+    for _ in 0..n {
+      let subsidy = bitcoin_rpc_data.next_block_subsidy();
+      blocks.push(bitcoin_rpc_data.mine_block(subsidy));
+    }
+    blocks
   }
 
   #[track_caller]

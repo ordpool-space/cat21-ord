@@ -19,10 +19,7 @@ use {
   bitcoin::block::Header,
   bitcoincore_rpc::{
     Client,
-    json::{
-      GetBlockHeaderResult, GetBlockStatsResult, GetRawTransactionResult,
-      GetRawTransactionResultVout, GetRawTransactionResultVoutScriptPubKey, GetTxOutResult,
-    },
+    json::{GetBlockHeaderResult, GetBlockStatsResult},
   },
   chrono::SubsecRound,
   indicatif::{ProgressBar, ProgressStyle},
@@ -707,6 +704,13 @@ impl Index {
   }
 
   pub fn export(&self, filename: &String, include_addresses: bool) -> Result {
+    if include_addresses && !self.index_addresses {
+      eprintln!(
+        "warning: exporting addresses without `--index-addresses` fetches every transaction over \
+         RPC, which is very slow",
+      );
+    }
+
     let mut writer = BufWriter::new(File::create(filename)?);
     let rtx = self.database.begin_read()?;
 
@@ -923,19 +927,20 @@ impl Index {
     Ok(blocks)
   }
 
-  pub fn rare_sat_satpoints(&self) -> Result<Vec<(Sat, SatPoint)>> {
-    let rtx = self.database.begin_read()?;
+  pub fn rare_sat_satpoints(&self) -> Result<(Option<BlockHash>, Vec<(Sat, SatPoint)>)> {
+    let rtx = self.begin_read()?;
 
-    let sat_to_satpoint = rtx.open_table(SAT_TO_SATPOINT)?;
+    let sat_to_satpoint = rtx.0.open_table(SAT_TO_SATPOINT)?;
 
     let mut result = Vec::with_capacity(sat_to_satpoint.len()?.try_into().unwrap());
-
     for range in sat_to_satpoint.range(0..)? {
       let (sat, satpoint) = range?;
       result.push((Sat(sat.value()), Entry::load(*satpoint.value())));
     }
 
-    Ok(result)
+    let block_hash = rtx.block_hash(None)?;
+
+    Ok((block_hash, result))
   }
 
   pub fn rare_sat_satpoint(&self, sat: Sat) -> Result<Option<SatPoint>> {
@@ -1199,6 +1204,20 @@ impl Index {
     self.client.get_block_header(&hash).into_option()
   }
 
+  pub fn block_header_at_height(&self, height: Height) -> Result<Option<Header>> {
+    let height = height.n();
+
+    let rtx = self.database.begin_read()?;
+
+    let height_to_block_header = rtx.open_table(HEIGHT_TO_BLOCK_HEADER)?;
+
+    let Some(guard) = height_to_block_header.get(height)? else {
+      return Ok(None);
+    };
+
+    Ok(Some(Header::load(*guard.value())))
+  }
+
   pub fn block_header_info(&self, hash: BlockHash) -> Result<Option<GetBlockHeaderResult>> {
     self.client.get_block_header_info(&hash).into_option()
   }
@@ -1220,6 +1239,10 @@ impl Index {
 
   pub fn get_block_by_hash(&self, hash: BlockHash) -> Result<Option<Block>> {
     self.client.get_block(&hash).into_option()
+  }
+
+  pub fn get_block_hex(&self, hash: BlockHash) -> Result<Option<String>> {
+    self.client.get_block_hex(&hash).into_option()
   }
 
   pub fn get_collections_paginated(
@@ -1601,6 +1624,12 @@ impl Index {
       return Ok(None);
     }
 
+    // CAT-21 😺 - START: fake inscriptions have no real envelope on-chain
+    if self.settings.index_cat21() {
+      return Ok(Some(Inscription::default()));
+    }
+    // CAT-21 😺 - END
+
     Ok(self.get_transaction(inscription_id.txid)?.and_then(|tx| {
       ParsedEnvelope::from_transaction(&tx)
         .into_iter()
@@ -1714,85 +1743,62 @@ impl Index {
     Ok(Some(result))
   }
 
-  pub fn get_unspent_or_unconfirmed_output(
-    &self,
-    txid: &Txid,
-    vout: u32,
-  ) -> Result<Option<GetTxOutResult>> {
-    if txid == &self.genesis_block_coinbase_txid {
-      let Some(output) = &self
+  // CAT-21 😺 - START: resolve inscription IDs to cat numbers (sorted newest first)
+  pub fn get_cat_numbers(&self, ids: &[InscriptionId]) -> Result<Vec<i32>> {
+    let rtx = self.database.begin_read()?;
+    let id_to_seq = rtx.open_table(INSCRIPTION_ID_TO_SEQUENCE_NUMBER)?;
+    let seq_to_entry = rtx.open_table(SEQUENCE_NUMBER_TO_INSCRIPTION_ENTRY)?;
+
+    let mut numbers = Vec::with_capacity(ids.len());
+    for id in ids {
+      if let Some(seq) = id_to_seq.get(&id.store())? {
+        let entry = InscriptionEntry::load(seq_to_entry.get(seq.value())?.unwrap().value());
+        numbers.push(entry.inscription_number);
+      }
+    }
+    numbers.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(numbers)
+  }
+  // CAT-21 😺 - END
+
+  fn get_unspent_or_unconfirmed_output(&self, outpoint: OutPoint) -> Result<Option<(TxOut, u32)>> {
+    if outpoint.txid == self.genesis_block_coinbase_txid {
+      let Some(output) = self
         .genesis_block_coinbase_transaction
         .output
-        .get(vout.into_usize())
+        .get(outpoint.vout.into_usize())
       else {
         return Ok(None);
       };
 
-      return Ok(Some(GetTxOutResult {
-        bestblock: self.block_hash(None)?.unwrap(),
-        coinbase: true,
-        confirmations: self.block_count()?,
-        script_pub_key: GetRawTransactionResultVoutScriptPubKey {
-          address: None,
-          addresses: Vec::new(),
-          asm: output.script_pubkey.to_asm_string(),
-          hex: output.script_pubkey.to_bytes(),
-          req_sigs: Some(1),
-          type_: Some(bitcoincore_rpc::json::ScriptPubkeyType::Pubkey),
-        },
-        value: output.value,
-      }));
+      return Ok(Some((output.clone(), self.block_count()?)));
     }
 
-    Ok(self.client.get_tx_out(txid, vout, Some(true))?)
+    Ok(self.client.get_tx_out_ext(outpoint)?.map(|info| {
+      (
+        TxOut {
+          value: info.value,
+          script_pubkey: info.script_pub_key.hex,
+        },
+        info.confirmations,
+      )
+    }))
   }
 
-  pub fn get_transaction_info(&self, txid: &Txid) -> Result<Option<GetRawTransactionResult>> {
-    if txid == &self.genesis_block_coinbase_txid {
-      let tx = &self.genesis_block_coinbase_transaction;
-
-      let block = bitcoin::blockdata::constants::genesis_block(self.settings.chain().network());
-      let time = block.header.time.into_usize();
-
-      return Ok(Some(GetRawTransactionResult {
-        in_active_chain: Some(true),
-        hex: consensus::encode::serialize(tx),
-        txid: tx.compute_txid(),
-        hash: tx.compute_wtxid(),
-        size: tx.total_size(),
-        vsize: tx.vsize(),
-        #[allow(clippy::cast_sign_loss)]
-        version: tx.version.0 as u32,
-        locktime: 0,
-        vin: Vec::new(),
-        vout: tx
-          .output
-          .iter()
-          .enumerate()
-          .map(|(n, output)| GetRawTransactionResultVout {
-            n: n.try_into().unwrap(),
-            value: output.value,
-            script_pub_key: GetRawTransactionResultVoutScriptPubKey {
-              asm: output.script_pubkey.to_asm_string(),
-              hex: output.script_pubkey.clone().into(),
-              req_sigs: None,
-              type_: None,
-              addresses: Vec::new(),
-              address: None,
-            },
-          })
-          .collect(),
-        blockhash: Some(block.block_hash()),
-        confirmations: Some(self.block_count()?),
-        time: Some(time),
-        blocktime: Some(time),
-      }));
+  fn get_transaction_info(&self, txid: Txid) -> Result<Option<(Transaction, Option<u32>)>> {
+    if txid == self.genesis_block_coinbase_txid {
+      return Ok(Some((
+        self.genesis_block_coinbase_transaction.clone(),
+        Some(self.block_count()?),
+      )));
     }
 
-    self
-      .client
-      .get_raw_transaction_info(txid, None)
-      .into_option()
+    Ok(
+      self
+        .client
+        .get_raw_transaction_info_ext(txid)?
+        .map(|info| (info.hex, info.confirmations)),
+    )
   }
 
   pub fn get_transaction(&self, txid: Txid) -> Result<Option<Transaction>> {
@@ -1841,8 +1847,8 @@ impl Index {
       let sat_ranges = utxo_entry.value().parse(self).sat_ranges();
 
       let mut offset = 0;
-      for chunk in sat_ranges.chunks_exact(11) {
-        let (start, end) = SatRange::load(chunk.try_into().unwrap());
+      for chunk in sat_ranges.as_chunks::<11>().0 {
+        let (start, end) = SatRange::load(*chunk);
         if start <= sat && sat < end {
           return Ok(Some(SatPoint {
             outpoint: Entry::load(*outpoint.value()),
@@ -1881,8 +1887,8 @@ impl Index {
       let sat_ranges = utxo_entry.value().parse(self).sat_ranges();
 
       let mut offset = 0;
-      for sat_range in sat_ranges.chunks_exact(11) {
-        let (start, end) = SatRange::load(sat_range.try_into().unwrap());
+      for sat_range in sat_ranges.as_chunks::<11>().0 {
+        let (start, end) = SatRange::load(*sat_range);
 
         if end > range_start && start < range_end {
           let overlap_start = start.max(range_start);
@@ -1926,8 +1932,10 @@ impl Index {
             .value()
             .parse(self)
             .sat_ranges()
-            .chunks_exact(11)
-            .map(|chunk| SatRange::load(chunk.try_into().unwrap()))
+            .as_chunks::<11>()
+            .0
+            .iter()
+            .map(|chunk| SatRange::load(*chunk))
             .collect::<Vec<(u64, u64)>>()
         }),
     )
@@ -1945,10 +1953,7 @@ impl Index {
             .get(&outpoint.store())?
             .is_none()
         } else {
-          self
-            .client
-            .get_tx_out(&outpoint.txid, outpoint.vout, Some(true))?
-            .is_none()
+          self.client.get_tx_out_ext(outpoint)?.is_none()
         },
     )
   }
@@ -1962,11 +1967,7 @@ impl Index {
       return Ok(true);
     }
 
-    let Some(info) = self
-      .client
-      .get_raw_transaction_info(&outpoint.txid, None)
-      .into_option()?
-    else {
+    let Some(info) = self.client.get_raw_transaction_info_ext(outpoint.txid)? else {
       return Ok(false);
     };
 
@@ -1974,7 +1975,7 @@ impl Index {
       return Ok(false);
     }
 
-    if outpoint.vout.into_usize() >= info.vout.len() {
+    if outpoint.vout.into_usize() >= info.hex.output.len() {
       return Ok(false);
     }
 
@@ -2226,13 +2227,20 @@ impl Index {
       return Ok(None);
     };
 
-    let Some(inscription) = ParsedEnvelope::from_transaction(&transaction)
-      .into_iter()
-      .nth(entry.id.index as usize)
-      .map(|envelope| envelope.payload)
-    else {
-      return Ok(None);
+    // CAT-21 😺 - START: fake inscriptions have no real envelope on-chain
+    let inscription = if self.settings.index_cat21() {
+      Inscription::default()
+    } else {
+      let Some(inscription) = ParsedEnvelope::from_transaction(&transaction)
+        .into_iter()
+        .nth(entry.id.index as usize)
+        .map(|envelope| envelope.payload)
+      else {
+        return Ok(None);
+      };
+      inscription
     };
+    // CAT-21 😺 - END
 
     let satpoint = SatPoint::load(
       *rtx
@@ -2370,6 +2378,28 @@ impl Index {
         timestamp: timestamp(entry.timestamp.into()).timestamp(),
         value: output.as_ref().map(|o| o.value.to_sat()),
         metaprotocol: inscription.metaprotocol().map(|s| s.to_string()),
+        weight: entry.weight, // CAT-21 😺
+        size: entry.size,     // CAT-21 😺
+        // CAT-21 😺 - START: address from mint tx's first output (not current holder)
+        minted_by: transaction
+          .output
+          .first()
+          .and_then(|o| {
+            self
+              .settings
+              .chain()
+              .address_from_script(&o.script_pubkey)
+              .ok()
+          })
+          .map(|address| address.to_string()),
+        // CAT-21 😺 - END
+        // CAT-21 😺 - START: block hash, read off the already-open rtx so
+        // consumers can render a cat without a second /block/<height> call
+        block_hash: rtx
+          .open_table(HEIGHT_TO_BLOCK_HEADER)?
+          .get(entry.height)?
+          .map(|header| Header::load(*header.value()).block_hash().to_string()),
+        // CAT-21 😺 - END
       },
       output,
       inscription,
@@ -2515,6 +2545,21 @@ impl Index {
       .map(Some)
   }
 
+  // CAT-21 😺 - START
+  /// The number of outputs `get_address_info` would return, read from the
+  /// multimap's value count without loading the outputs.
+  pub fn get_address_output_count(&self, address: &Address) -> Result<u64> {
+    Ok(
+      self
+        .database
+        .begin_read()?
+        .open_multimap_table(SCRIPT_PUBKEY_TO_OUTPOINT)?
+        .get(address.script_pubkey().as_bytes())?
+        .len(),
+    )
+  }
+  // CAT-21 😺 - END
+
   pub fn get_address_info(&self, address: &Address) -> Result<Vec<OutPoint>> {
     self
       .database
@@ -2629,28 +2674,30 @@ impl Index {
     } else {
       indexed = self.contains_output(&outpoint)?;
 
-      if let Some(result) = self.get_unspent_or_unconfirmed_output(&outpoint.txid, outpoint.vout)? {
-        confirmations = result.confirmations;
+      if let Some((output, output_confirmations)) =
+        self.get_unspent_or_unconfirmed_output(outpoint)?
+      {
+        confirmations = output_confirmations;
         spent = false;
-        txout = TxOut {
-          value: result.value,
-          script_pubkey: ScriptBuf::from_bytes(result.script_pub_key.hex),
-        };
+        txout = output;
       } else {
-        let Some(result) = self.get_transaction_info(&outpoint.txid)? else {
+        let Some((transaction, transaction_confirmations)) =
+          self.get_transaction_info(outpoint.txid)?
+        else {
           return Ok(None);
         };
 
-        let Some(output) = result.vout.into_iter().nth(outpoint.vout.into_usize()) else {
+        let Some(output) = transaction
+          .output
+          .into_iter()
+          .nth(outpoint.vout.into_usize())
+        else {
           return Ok(None);
         };
 
-        confirmations = result.confirmations.unwrap_or_default();
+        confirmations = transaction_confirmations.unwrap_or_default();
         spent = true;
-        txout = TxOut {
-          value: output.value,
-          script_pubkey: ScriptBuf::from_bytes(output.script_pub_key.hex),
-        };
+        txout = output;
       }
     };
 
@@ -3020,6 +3067,102 @@ mod tests {
         .unwrap(),
       None
     );
+  }
+
+  #[test]
+  fn zero_value_op_return_outputs_are_not_indexed() {
+    for context in Context::configurations() {
+      context.mine_blocks(1);
+
+      let txid = context.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(1, 0, 0, Default::default())],
+        op_return: Some(
+          script::Builder::new()
+            .push_opcode(opcodes::all::OP_RETURN)
+            .into_script(),
+        ),
+        ..default()
+      });
+
+      context.mine_blocks(1);
+
+      assert!(
+        context
+          .index
+          .contains_output(&OutPoint::new(txid, 0))
+          .unwrap()
+      );
+
+      assert!(
+        !context
+          .index
+          .contains_output(&OutPoint::new(txid, 1))
+          .unwrap()
+      );
+    }
+  }
+
+  #[test]
+  fn op_return_outputs_with_value_are_indexed() {
+    let context = Context::builder().arg("--index-sats").build();
+
+    context.mine_blocks(1);
+
+    let txid = context.core.broadcast_tx(TransactionTemplate {
+      inputs: &[(1, 0, 0, Default::default())],
+      output_values: &[50 * COIN_VALUE - 1],
+      op_return: Some(
+        script::Builder::new()
+          .push_opcode(opcodes::all::OP_RETURN)
+          .into_script(),
+      ),
+      op_return_value: Some(1),
+      ..default()
+    });
+
+    context.mine_blocks(1);
+
+    assert_eq!(
+      context.index.list(OutPoint::new(txid, 1)).unwrap().unwrap(),
+      &[(100 * COIN_VALUE - 1, 100 * COIN_VALUE)],
+    );
+  }
+
+  #[test]
+  fn zero_value_spendable_outputs_are_indexed() {
+    for context in Context::configurations() {
+      context.mine_blocks(1);
+
+      let txid = context.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(1, 0, 0, Default::default())],
+        outputs: 2,
+        output_values: &[0, 50 * COIN_VALUE],
+        ..default()
+      });
+
+      context.mine_blocks(1);
+
+      assert!(
+        context
+          .index
+          .contains_output(&OutPoint::new(txid, 0))
+          .unwrap()
+      );
+
+      context.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(2, 1, 0, Default::default())],
+        ..default()
+      });
+
+      context.mine_blocks(1);
+
+      assert!(
+        !context
+          .index
+          .contains_output(&OutPoint::new(txid, 0))
+          .unwrap()
+      );
+    }
   }
 
   #[test]
@@ -6288,6 +6431,108 @@ mod tests {
   }
 
   #[test]
+  fn inscription_spent_as_fee_after_regtest_halving_lands_in_coinbase() {
+    for context in Context::configurations() {
+      context.mine_blocks(1);
+
+      let txid = context.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(1, 0, 0, inscription("text/plain", "hello").to_witness())],
+        outputs: 2,
+        output_values: &[COIN_VALUE, 49 * COIN_VALUE],
+        ..default()
+      });
+
+      let inscription_id = InscriptionId { txid, index: 0 };
+
+      context.mine_blocks(148);
+
+      assert_eq!(context.index.block_count().unwrap(), 150);
+
+      context.core.broadcast_tx(TransactionTemplate {
+        inputs: &[(2, 1, 0, Witness::new())],
+        fee: COIN_VALUE,
+        ..default()
+      });
+
+      let blocks = context.mine_blocks(1);
+
+      let coinbase = &blocks[0].txdata[0];
+
+      assert_eq!(coinbase.output[0].value.to_sat(), 26 * COIN_VALUE);
+
+      context.index.assert_inscription_location(
+        inscription_id,
+        SatPoint {
+          outpoint: OutPoint {
+            txid: coinbase.compute_txid(),
+            vout: 0,
+          },
+          offset: 25 * COIN_VALUE,
+        },
+        Some(50 * COIN_VALUE),
+      );
+
+      assert_eq!(context.index.statistic(Statistic::LostSats), 0);
+    }
+  }
+
+  #[test]
+  fn inscription_spent_as_fee_at_height_150_on_other_chains_is_unchanged() {
+    for chain in [
+      Chain::Mainnet,
+      Chain::Testnet,
+      Chain::Testnet4,
+      Chain::Signet,
+    ] {
+      for args in [
+        vec!["--integration-test"],
+        vec!["--integration-test", "--index-sats"],
+      ] {
+        let context = Context::builder().chain(chain).args(args).build();
+
+        context.mine_blocks(1);
+
+        let txid = context.core.broadcast_tx(TransactionTemplate {
+          inputs: &[(1, 0, 0, inscription("text/plain", "hello").to_witness())],
+          outputs: 2,
+          output_values: &[COIN_VALUE, 49 * COIN_VALUE],
+          ..default()
+        });
+
+        let inscription_id = InscriptionId { txid, index: 0 };
+
+        context.mine_blocks(148);
+
+        context.core.broadcast_tx(TransactionTemplate {
+          inputs: &[(2, 1, 0, Witness::new())],
+          fee: COIN_VALUE,
+          ..default()
+        });
+
+        let blocks = context.mine_blocks(1);
+
+        let coinbase = &blocks[0].txdata[0];
+
+        assert_eq!(coinbase.output[0].value.to_sat(), 51 * COIN_VALUE);
+
+        context.index.assert_inscription_location(
+          inscription_id,
+          SatPoint {
+            outpoint: OutPoint {
+              txid: coinbase.compute_txid(),
+              vout: 0,
+            },
+            offset: 50 * COIN_VALUE,
+          },
+          Some(50 * COIN_VALUE),
+        );
+
+        assert_eq!(context.index.statistic(Statistic::LostSats), 0);
+      }
+    }
+  }
+
+  #[test]
   fn pre_jubilee_first_reinscription_after_cursed_inscription_is_blessed() {
     for context in Context::configurations() {
       context.mine_blocks(1);
@@ -6998,5 +7243,63 @@ mod tests {
     // good error messages in older versions, the schema statistic key must be
     // zero
     assert_eq!(Statistic::Schema.key(), 0);
+  }
+
+  #[test]
+  fn same_tx_forward_parent_reference_does_not_panic() {
+    for context in Context::configurations() {
+      context.mine_blocks(2);
+
+      let coinbase_1 = context.core.tx(1, 0);
+      let coinbase_2 = context.core.tx(2, 0);
+
+      let mut tx = Transaction {
+        version: Version(2),
+        lock_time: LockTime::ZERO,
+        input: vec![
+          TxIn {
+            previous_output: OutPoint::new(coinbase_1.compute_txid(), 0),
+            script_sig: ScriptBuf::new(),
+            sequence: Sequence::MAX,
+            witness: Witness::new(),
+          },
+          TxIn {
+            previous_output: OutPoint::new(coinbase_2.compute_txid(), 0),
+            script_sig: ScriptBuf::new(),
+            sequence: Sequence::MAX,
+            witness: Witness::new(),
+          },
+        ],
+        output: vec![TxOut {
+          value: coinbase_1.output[0].value + coinbase_2.output[0].value,
+          script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::all_zeros()),
+        }],
+      };
+
+      let txid = tx.compute_txid();
+
+      let forward_parent_id = InscriptionId { txid, index: 1 };
+
+      tx.input[0].witness = Inscription {
+        content_type: Some("text/plain".into()),
+        body: Some("foo".into()),
+        parents: vec![forward_parent_id.value()],
+        ..default()
+      }
+      .to_witness();
+
+      tx.input[1].witness = inscription("text/plain", "bar").to_witness();
+
+      context.core.state().mempool.push(tx);
+
+      context.mine_blocks(1);
+
+      let child_id = InscriptionId { txid, index: 0 };
+
+      assert_eq!(
+        context.index.get_parents_by_inscription_id(child_id),
+        Vec::<InscriptionId>::new(),
+      );
+    }
   }
 }

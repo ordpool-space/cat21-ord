@@ -1360,15 +1360,19 @@ fn offer_accept_for_cat_utxo_with_bonus_cat_refuses_an_unnamed_cat() {
 }
 
 #[test]
-fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinbase() {
-  for args in [
-    &["--regtest", "--index-cat21"][..],
-    &["--regtest", "--index-cat21", "--index-sats"][..],
-  ] {
-    let core = mockcore::builder().network(Network::Regtest).build();
+fn cat_spent_as_fee_by_a_mint_in_block_150_lands_in_the_coinbase_after_the_subsidy() {
+  #[track_caller]
+  fn case(network: Network, chain: &str, index_sats: bool, subsidy: u64) {
+    let core = mockcore::builder().network(network).build();
     core.mine_blocks(1);
 
-    let ord = TestServer::spawn_with_args(&core, args);
+    let mut args = vec!["--chain", chain, "--index-cat21"];
+
+    if index_sats {
+      args.push("--index-sats");
+    }
+
+    let ord = TestServer::spawn_with_args(&core, &args);
 
     // Mint a cat onto a 15,000-sat output.
     let cat_txid = core.broadcast_tx(TransactionTemplate {
@@ -1381,9 +1385,10 @@ fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinb
 
     core.mine_blocks(148);
 
-    // The next block is at height 150, the first regtest halving. A mint
-    // funded by a 50 BTC coin and the cat coin pays the whole cat coin as
-    // fee, so the cat's sat goes to the miner.
+    // The next block is at height 150, the first halving on regtest and an
+    // ordinary block on every other chain. A mint funded by a 50 BTC coin and
+    // the cat coin pays the whole cat coin as fee, so the cat's sat goes to
+    // the miner.
     let mint_txid = core.broadcast_tx(TransactionTemplate {
       inputs: &[(3, 0, 0, Witness::new()), (2, 1, 0, Witness::new())],
       lock_time: 21,
@@ -1394,7 +1399,7 @@ fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinb
 
     let coinbase = core.mine_blocks(1)[0].txdata[0].clone();
 
-    assert_eq!(coinbase.output[0].value.to_sat(), 25 * COIN_VALUE + 15_000);
+    assert_eq!(coinbase.output[0].value.to_sat(), subsidy + 15_000);
 
     let cat = |txid: Txid| {
       let response = ord.json_request(format!("/inscription/{}", InscriptionId { txid, index: 0 }));
@@ -1406,10 +1411,10 @@ fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinb
 
     assert_eq!(
       spent["satpoint"],
-      format!("{}:0:{}", coinbase.compute_txid(), 25 * COIN_VALUE)
+      format!("{}:0:{subsidy}", coinbase.compute_txid())
     );
 
-    if args.contains(&"--index-sats") {
+    if index_sats {
       assert_eq!(spent["sat"], 50 * COIN_VALUE);
 
       let response = ord.json_request(format!("/sat/{}", 50 * COIN_VALUE));
@@ -1419,6 +1424,14 @@ fn cat_spent_as_fee_by_a_mint_after_the_first_regtest_halving_lands_in_the_coinb
     }
 
     assert_eq!(cat(mint_txid)["satpoint"], format!("{mint_txid}:0:0"));
+  }
+
+  for index_sats in [false, true] {
+    case(Network::Bitcoin, "mainnet", index_sats, 50 * COIN_VALUE);
+    case(Network::Testnet, "testnet", index_sats, 50 * COIN_VALUE);
+    case(Network::Testnet4, "testnet4", index_sats, 50 * COIN_VALUE);
+    case(Network::Signet, "signet", index_sats, 50 * COIN_VALUE);
+    case(Network::Regtest, "regtest", index_sats, 25 * COIN_VALUE);
   }
 }
 // CAT-21 😺 - END

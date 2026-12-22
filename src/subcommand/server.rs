@@ -6272,6 +6272,7 @@ mod tests {
           ),
         ],
         outputs: 2,
+        output_values: &[50 * COIN_VALUE, 50 * COIN_VALUE],
         ..default()
       });
     }

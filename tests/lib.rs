@@ -1,11 +1,7 @@
 #![allow(clippy::type_complexity)]
 
 use {
-  self::{
-    command_builder::{CommandBuilder, KillOnDrop},
-    expected::Expected,
-    test_server::TestServer,
-  },
+  self::{command_builder::CommandBuilder, expected::Expected, test_server::TestServer},
   bitcoin::{
     Amount, Network, OutPoint, Psbt, ScriptBuf, Sequence, TapSighashType, Transaction, TxIn, TxOut,
     Txid, Witness,

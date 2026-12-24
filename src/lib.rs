@@ -81,7 +81,7 @@ use {
     ffi::OsString,
     fmt::{self, Display, Formatter},
     fs::{self, File},
-    io::{self, BufReader, Cursor, Read},
+    io::{self, BufReader, Cursor, Read, Write},
     mem,
     net::{SocketAddr, ToSocketAddrs},
     path::{Path, PathBuf},
@@ -271,11 +271,10 @@ pub fn main() {
       process::exit(1);
     }
 
-    // `eprintln!` panics when stderr is a pipe nobody reads any more, which
-    // would end this thread before anything is shut down.
-    let _ = io::Write::write_all(
-      &mut io::stderr(),
-      b"Shutting down gracefully. Press <CTRL-C> again to shutdown immediately.\n",
+    // `eprintln!` would panic and end this thread if stderr is closed
+    let _ = writeln!(
+      io::stderr(),
+      "Shutting down gracefully. Press <CTRL-C> again to shutdown immediately."
     );
 
     gracefully_shut_down_indexer();

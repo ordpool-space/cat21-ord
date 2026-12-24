@@ -1500,21 +1500,46 @@ impl Server {
       Ok(if accept_json {
         server_config.check_batch_limit(outputs.len())?;
 
-        let mut response = Vec::new();
-        for outpoint in outputs {
-          if outpoint == OutPoint::null() || outpoint == unbound_outpoint() {
+        // CAT-21 😺 - START: each output is looked up once, however often the
+        // request names it, and the outputs of one transaction are looked up
+        // together, so the transaction is fetched once.
+        for outpoint in &outputs {
+          if *outpoint == OutPoint::null() || *outpoint == unbound_outpoint() {
             return Err(ServerError::BadRequest(format!(
               "outpoint {outpoint} may not be queried in batch"
             )));
           }
-
-          let (output_info, _) = index
-            .get_output_info(outpoint)?
-            .ok_or_not_found(|| format!("output {outpoint}"))?;
-
-          response.push(output_info);
         }
+
+        let requested = outputs.iter().copied().collect::<BTreeSet<OutPoint>>();
+        let mut infos = BTreeMap::new();
+        let mut last_transaction = None;
+
+        for outpoint in &outputs {
+          if !infos.contains_key(outpoint) {
+            let first = OutPoint::new(outpoint.txid, 0);
+            let last = OutPoint::new(outpoint.txid, u32::MAX);
+            for &sibling in requested.range(first..=last) {
+              let info = index.get_output_info_in_batch(sibling, &mut last_transaction)?;
+              infos.insert(sibling, info.map(|(info, _)| info));
+            }
+          }
+
+          // In request order, so the 404 names the first unknown output of
+          // the request.
+          if infos[outpoint].is_none() {
+            return Err(ServerError::NotFound(format!(
+              "output {outpoint} not found"
+            )));
+          }
+        }
+
+        let response = outputs
+          .iter()
+          .map(|outpoint| &infos[outpoint])
+          .collect::<Vec<_>>();
         Json(response).into_response()
+        // CAT-21 😺 - END
       } else {
         StatusCode::NOT_FOUND.into_response()
       })
@@ -2532,17 +2557,26 @@ impl Server {
       Ok(if accept_json {
         server_config.check_batch_limit(inscriptions.len())?;
 
-        let mut response = Vec::new();
-        for inscription in inscriptions {
-          let query = query::Inscription::Id(inscription);
-          let (info, _, _) = index
-            .inscription_info(query, None)?
-            .ok_or_not_found(|| format!("inscription {query}"))?;
+        // CAT-21 😺 - START: each inscription is looked up once, however often
+        // the request names it.
+        let mut infos = BTreeMap::new();
+        for &inscription in &inscriptions {
+          if let btree_map::Entry::Vacant(entry) = infos.entry(inscription) {
+            let query = query::Inscription::Id(inscription);
+            let (info, _, _) = index
+              .inscription_info(query, None)?
+              .ok_or_not_found(|| format!("inscription {query}"))?;
 
-          response.push(info);
+            entry.insert(info);
+          }
         }
 
+        let response = inscriptions
+          .iter()
+          .map(|inscription| &infos[inscription])
+          .collect::<Vec<_>>();
         Json(response).into_response()
+        // CAT-21 😺 - END
       } else {
         StatusCode::NOT_FOUND.into_response()
       })

@@ -446,3 +446,43 @@ fn envelope(payload: &[&[u8]]) -> Witness {
 fn default<T: Default>() -> T {
   Default::default()
 }
+
+/// The outputs of `count` transactions with `outputs` outputs each, all spent.
+pub(crate) fn spent_outputs(
+  core: &mockcore::Handle,
+  count: usize,
+  outputs: usize,
+) -> Vec<OutPoint> {
+  let mut spent = Vec::new();
+  for _ in 0..count {
+    let height = usize::try_from(core.height()).unwrap();
+    core.mine_blocks(1);
+    let txid = core.broadcast_tx(TransactionTemplate {
+      inputs: &[(height + 1, 0, 0, Witness::new())],
+      outputs,
+      ..default()
+    });
+    core.mine_blocks(1);
+    let inputs = (0..outputs)
+      .map(|vout| (height + 2, 1, vout, Witness::new()))
+      .collect::<Vec<_>>();
+    core.broadcast_tx(TransactionTemplate {
+      inputs: &inputs,
+      ..default()
+    });
+    core.mine_blocks(1);
+    spent.extend((0..outputs).map(|vout| OutPoint::new(txid, vout.try_into().unwrap())));
+  }
+  spent
+}
+
+/// `POST /outputs` that skips the index sync, for use while the node is stalled.
+pub(crate) fn post_outpoints(ord: &TestServer, outpoints: &[OutPoint]) -> (StatusCode, String) {
+  let response = reqwest::blocking::Client::new()
+    .post(ord.url().join("/outputs").unwrap())
+    .header(reqwest::header::ACCEPT, "application/json")
+    .json(outpoints)
+    .send()
+    .unwrap();
+  (response.status(), response.text().unwrap())
+}

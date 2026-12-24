@@ -1184,3 +1184,81 @@ fn outputs_address_returns_400_for_missing_rune_index() {
   let cardinal_response = ord.json_request(format!("/outputs/{address}?type=runic"));
   assert_eq!(cardinal_response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[test]
+fn a_batch_answers_repeats_in_order_and_fetches_each_transaction_once() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  let spent = spent_outputs(&core, 2, 2);
+  ord.sync_server();
+
+  let request = [
+    spent[1], spent[2], spent[0], spent[1], spent[3], spent[2], spent[1],
+  ];
+
+  let calls = core.state().get_raw_transaction_calls;
+  let (status, body) = post_outpoints(&ord, &request);
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(core.state().get_raw_transaction_calls, calls + 2);
+
+  let answer = serde_json::from_str::<Vec<api::Output>>(&body).unwrap();
+  assert_eq!(
+    answer
+      .iter()
+      .map(|output| (output.outpoint, output.spent))
+      .collect::<Vec<_>>(),
+    request.map(|outpoint| (outpoint, true))
+  );
+}
+
+#[test]
+fn a_batch_names_the_first_unknown_output_of_the_request() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  let spent = spent_outputs(&core, 1, 1);
+  ord.sync_server();
+
+  let unknown = OutPoint::new("1".repeat(64).parse().unwrap(), 0);
+  let sibling = OutPoint::new(spent[0].txid, 9);
+
+  assert_eq!(
+    post_outpoints(&ord, &[spent[0], unknown, sibling]),
+    (StatusCode::NOT_FOUND, format!("output {unknown} not found"))
+  );
+}
+
+#[test]
+fn an_inscription_batch_looks_up_a_repeated_inscription_once() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn(&core);
+
+  create_wallet(&core, &ord);
+  let (first, _) = inscribe(&core, &ord);
+  let (second, _) = inscribe(&core, &ord);
+  ord.sync_server();
+
+  let post = |ids: &[InscriptionId]| {
+    let before = core.state().get_raw_transaction_calls;
+    let answer = reqwest::blocking::Client::new()
+      .post(ord.url().join("/inscriptions").unwrap())
+      .header(reqwest::header::ACCEPT, "application/json")
+      .json(ids)
+      .send()
+      .unwrap()
+      .json::<Vec<api::Inscription>>()
+      .unwrap()
+      .into_iter()
+      .map(|inscription| inscription.id)
+      .collect::<Vec<_>>();
+    (answer, core.state().get_raw_transaction_calls - before)
+  };
+
+  let (answer, once) = post(&[first, second]);
+  assert_eq!(answer, [first, second]);
+  assert!(once > 0);
+
+  let repeated = [second, first, second, second, first];
+  assert_eq!(post(&repeated), (repeated.to_vec(), once));
+}

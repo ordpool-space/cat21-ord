@@ -195,6 +195,10 @@ impl<T> BitcoinCoreRpcResultExt<T> for Result<T, bitcoincore_rpc::Error> {
   }
 }
 
+// CAT-21 😺: the transaction fetched last by `Index::get_spent_output`; `None` when
+// the node does not know the txid.
+pub(crate) type LastTransaction = (Txid, Option<(Transaction, Option<u32>)>);
+
 pub struct Index {
   pub(crate) client: Client,
   database: Database,
@@ -2647,7 +2651,49 @@ impl Index {
     }))
   }
 
+  // CAT-21 😺 - START
+  /// The output `outpoint` of a transaction that is no longer in the UTXO set,
+  /// with its confirmations. `last_transaction` keeps the transaction fetched
+  /// last, so consecutive outputs of one transaction fetch it once. Only one is
+  /// kept: a batch may name many large transactions.
+  fn get_spent_output(
+    &self,
+    outpoint: OutPoint,
+    last_transaction: &mut Option<LastTransaction>,
+  ) -> Result<Option<(TxOut, u32)>> {
+    if last_transaction
+      .as_ref()
+      .is_none_or(|(txid, _)| *txid != outpoint.txid)
+    {
+      *last_transaction = None;
+      *last_transaction = Some((outpoint.txid, self.get_transaction_info(outpoint.txid)?));
+    }
+
+    Ok(
+      last_transaction
+        .as_ref()
+        .and_then(|(_, info)| info.as_ref())
+        .and_then(|(transaction, confirmations)| {
+          transaction
+            .output
+            .get(outpoint.vout.into_usize())
+            .map(|output| (output.clone(), confirmations.unwrap_or_default()))
+        }),
+    )
+  }
+
   pub(crate) fn get_output_info(&self, outpoint: OutPoint) -> Result<Option<(api::Output, TxOut)>> {
+    self.get_output_info_in_batch(outpoint, &mut None)
+  }
+
+  /// `get_output_info` for one output of a batch. `last_transaction` is shared
+  /// by the outputs of the batch (see `get_spent_output`).
+  pub(crate) fn get_output_info_in_batch(
+    &self,
+    outpoint: OutPoint,
+    last_transaction: &mut Option<LastTransaction>,
+  ) -> Result<Option<(api::Output, TxOut)>> {
+    // CAT-21 😺 - END
     let sat_ranges = self.list(outpoint)?;
 
     let confirmations;
@@ -2681,21 +2727,15 @@ impl Index {
         spent = false;
         txout = output;
       } else {
-        let Some((transaction, transaction_confirmations)) =
-          self.get_transaction_info(outpoint.txid)?
+        // CAT-21 😺 - START
+        let Some((output, output_confirmations)) =
+          self.get_spent_output(outpoint, last_transaction)?
         else {
           return Ok(None);
         };
 
-        let Some(output) = transaction
-          .output
-          .into_iter()
-          .nth(outpoint.vout.into_usize())
-        else {
-          return Ok(None);
-        };
-
-        confirmations = transaction_confirmations.unwrap_or_default();
+        confirmations = output_confirmations;
+        // CAT-21 😺 - END
         spent = true;
         txout = output;
       }

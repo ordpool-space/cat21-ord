@@ -76,7 +76,7 @@ use {
     backtrace::BacktraceStatus,
     borrow::Cow,
     cmp,
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet, btree_map},
     env,
     ffi::OsString,
     fmt::{self, Display, Formatter},

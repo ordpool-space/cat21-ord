@@ -21,6 +21,8 @@
 //! handler is aborted; synchronous work that is already running cannot be
 //! interrupted and finishes in the background, still holding its slot, so the
 //! bound on concurrent work holds even for requests whose client got a 504.
+//! A handler that goes over many items asks its request's `Cancelled` between
+//! them and stops, so its slot is free again soon after the 504.
 
 use {
   super::*,
@@ -83,20 +85,55 @@ impl LoadLimit {
   }
 }
 
+/// Whether nobody waits for the answer to a request any more, because it got
+/// its 504 or its client disconnected. Every request that passes the load limit
+/// carries one as an extension; without a load limit it stays unset.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Cancelled(Arc<AtomicBool>);
+
+impl Cancelled {
+  pub(super) fn is_set(&self) -> bool {
+    self.0.load(atomic::Ordering::Relaxed)
+  }
+
+  fn set(&self) {
+    self.0.store(true, atomic::Ordering::Relaxed);
+  }
+
+  #[cfg(test)]
+  pub(super) fn already_set() -> Self {
+    let cancelled = Self::default();
+    cancelled.set();
+    cancelled
+  }
+
+  /// Fails once the request is cancelled. A handler returns this error instead
+  /// of a partial answer.
+  pub(super) fn check(&self) -> ServerResult<()> {
+    if self.is_set() {
+      Err(ServerError::Cancelled)
+    } else {
+      Ok(())
+    }
+  }
+}
+
 /// Aborts the handler task when the connection's future is dropped: after a
 /// timeout, and when the client disconnects. A task still waiting for a slot
-/// gives up its place in the waiting room right away.
-struct AbortOnDrop(task::JoinHandle<Response>);
+/// gives up its place in the waiting room right away, and a handler that goes
+/// over many items sees its `Cancelled` set.
+struct AbortOnDrop(task::JoinHandle<Response>, Cancelled);
 
 impl Drop for AbortOnDrop {
   fn drop(&mut self) {
+    self.1.set();
     self.0.abort();
   }
 }
 
 pub(super) async fn load_limit(
   State(limit): State<LoadLimit>,
-  request: http::Request<axum::body::Body>,
+  mut request: http::Request<axum::body::Body>,
   next: Next,
 ) -> Response {
   let Ok(admission) = limit.admitted.clone().try_acquire_owned() else {
@@ -109,14 +146,20 @@ pub(super) async fn load_limit(
 
   let running = limit.running.clone();
 
-  let mut handler = AbortOnDrop(tokio::spawn(async move {
-    let _admission = admission;
-    let _running = running
-      .acquire_owned()
-      .await
-      .expect("the load limit never closes its semaphore");
-    next.run(request).await
-  }));
+  let cancelled = Cancelled::default();
+  request.extensions_mut().insert(cancelled.clone());
+
+  let mut handler = AbortOnDrop(
+    tokio::spawn(async move {
+      let _admission = admission;
+      let _running = running
+        .acquire_owned()
+        .await
+        .expect("the load limit never closes its semaphore");
+      next.run(request).await
+    }),
+    cancelled,
+  );
 
   match tokio::time::timeout(limit.timeout, &mut handler.0).await {
     Ok(Ok(response)) => response,
@@ -124,8 +167,12 @@ pub(super) async fn load_limit(
     // error here is a panic in the handler: re-raise it, as an inline
     // handler's panic would have been.
     Ok(Err(error)) => std::panic::resume_unwind(error.into_panic()),
-    Err(_elapsed) => refusal(StatusCode::GATEWAY_TIMEOUT, "request timed out"),
+    Err(_elapsed) => timed_out(),
   }
+}
+
+pub(super) fn timed_out() -> Response {
+  refusal(StatusCode::GATEWAY_TIMEOUT, "request timed out")
 }
 
 /// The 503 and 504 carry `Access-Control-Allow-Origin: *`: they are built

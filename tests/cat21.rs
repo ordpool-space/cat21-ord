@@ -1247,6 +1247,35 @@ fn a_request_past_the_timeout_gets_504_and_its_work_keeps_its_slot() {
 
   assert_eq!(get_unsynced(&ord, "/blockcount").0, StatusCode::OK);
 }
+
+#[test]
+fn a_batch_past_the_timeout_stops_and_frees_its_slot() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21"],
+    &["--max-concurrent-requests", "1", "--request-timeout", "1s"],
+  );
+
+  let outpoints = spent_outputs(&core, 5, 1);
+  ord.sync_server();
+
+  // The node answers nothing while its state is locked, so the batch is stuck
+  // in its first lookup when its time runs out.
+  let state = core.state();
+  let calls = state.get_raw_transaction_calls;
+  assert_eq!(
+    post_outpoints(&ord, &outpoints),
+    (StatusCode::GATEWAY_TIMEOUT, "request timed out".to_string())
+  );
+  drop(state);
+
+  // The next request gets the only running slot once the batch has left it,
+  // and the batch has fetched none of its five transactions by then.
+  assert_eq!(get_unsynced(&ord, "/blockcount").0, StatusCode::OK);
+  assert_eq!(core.state().get_raw_transaction_calls, calls);
+}
+
 /// A cat21 wallet holding one output whose first sat carries two cats: the
 /// mint cat and the bonus cat the nLockTime=21 move minted onto it. Returns
 /// both cat ids and a PSBT that spends that output as the seller input and

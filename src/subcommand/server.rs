@@ -1493,6 +1493,7 @@ impl Server {
   async fn outputs(
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
+    cancelled: Option<Extension<load_limit::Cancelled>>, // CAT-21 😺
     AcceptJson(accept_json): AcceptJson,
     Json(outputs): Json<Vec<OutPoint>>,
   ) -> ServerResult {
@@ -1503,6 +1504,8 @@ impl Server {
         // CAT-21 😺 - START: each output is looked up once, however often the
         // request names it, and the outputs of one transaction are looked up
         // together, so the transaction is fetched once.
+        let Extension(cancelled) = cancelled.unwrap_or_default();
+
         for outpoint in &outputs {
           if *outpoint == OutPoint::null() || *outpoint == unbound_outpoint() {
             return Err(ServerError::BadRequest(format!(
@@ -1520,8 +1523,11 @@ impl Server {
             let first = OutPoint::new(outpoint.txid, 0);
             let last = OutPoint::new(outpoint.txid, u32::MAX);
             for &sibling in requested.range(first..=last) {
-              let info = index.get_output_info_in_batch(sibling, &mut last_transaction)?;
-              infos.insert(sibling, info.map(|(info, _)| info));
+              cancelled.check()?;
+              let info = index
+                .get_output_info_in_batch(sibling, &mut last_transaction, &|| cancelled.is_set());
+              cancelled.check()?;
+              infos.insert(sibling, info?.map(|(info, _)| info));
             }
           }
 
@@ -1538,6 +1544,7 @@ impl Server {
           .iter()
           .map(|outpoint| &infos[outpoint])
           .collect::<Vec<_>>();
+        cancelled.check()?;
         Json(response).into_response()
         // CAT-21 😺 - END
       } else {
@@ -2550,6 +2557,7 @@ impl Server {
   async fn inscriptions_json(
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
+    cancelled: Option<Extension<load_limit::Cancelled>>, // CAT-21 😺
     AcceptJson(accept_json): AcceptJson,
     Json(inscriptions): Json<Vec<InscriptionId>>,
   ) -> ServerResult {
@@ -2559,8 +2567,11 @@ impl Server {
 
         // CAT-21 😺 - START: each inscription is looked up once, however often
         // the request names it.
+        let Extension(cancelled) = cancelled.unwrap_or_default();
+
         let mut infos = BTreeMap::new();
         for &inscription in &inscriptions {
+          cancelled.check()?;
           if let btree_map::Entry::Vacant(entry) = infos.entry(inscription) {
             let query = query::Inscription::Id(inscription);
             let (info, _, _) = index
@@ -2575,6 +2586,7 @@ impl Server {
           .iter()
           .map(|inscription| &infos[inscription])
           .collect::<Vec<_>>();
+        cancelled.check()?;
         Json(response).into_response()
         // CAT-21 😺 - END
       } else {
@@ -2586,6 +2598,7 @@ impl Server {
   async fn missing(
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
+    cancelled: Option<Extension<load_limit::Cancelled>>, // CAT-21 😺
     AcceptJson(accept_json): AcceptJson,
     Json(inscription_ids): Json<Vec<InscriptionId>>,
   ) -> ServerResult {
@@ -2593,7 +2606,12 @@ impl Server {
       Ok(if accept_json {
         server_config.check_batch_limit(inscription_ids.len())?;
 
-        Json(index.missing_inscriptions(&inscription_ids)?).into_response()
+        // CAT-21 😺 - START
+        let Extension(cancelled) = cancelled.unwrap_or_default();
+        let missing = index.missing_inscriptions(&inscription_ids, &|| cancelled.is_set());
+        cancelled.check()?;
+        Json(missing?).into_response()
+        // CAT-21 😺 - END
       } else {
         StatusCode::NOT_FOUND.into_response()
       })
@@ -10370,6 +10388,48 @@ next
 
     assert_eq!(result, vec![inscription_id(1)]);
   }
+
+  // CAT-21 😺 - START
+  #[test]
+  fn a_cancelled_batch_is_never_answered_with_a_partial_result() {
+    let server = TestServer::builder().chain(Chain::Regtest).build();
+    server.mine_blocks(1);
+
+    let output = OutPoint::new(server.core.tx(1, 0).compute_txid(), 0);
+    let config = || Extension(Arc::new(ServerConfig::default()));
+    let index = || Extension(server.index.clone());
+    let json = || AcceptJson(true);
+
+    let statuses = |cancelled: load_limit::Cancelled| {
+      let cancelled = || Some(Extension(cancelled.clone()));
+      Runtime::new().unwrap().block_on(async {
+        [
+          Server::outputs(config(), index(), cancelled(), json(), Json(vec![output])).await,
+          Server::outputs(config(), index(), cancelled(), json(), Json(Vec::new())).await,
+          Server::inscriptions_json(config(), index(), cancelled(), json(), Json(Vec::new())).await,
+          Server::missing(
+            config(),
+            index(),
+            cancelled(),
+            json(),
+            Json(vec![inscription_id(1)]),
+          )
+          .await,
+        ]
+        .map(|result| result.into_response().status())
+      })
+    };
+
+    assert_eq!(
+      statuses(load_limit::Cancelled::default()),
+      [StatusCode::OK; 4]
+    );
+    assert_eq!(
+      statuses(load_limit::Cancelled::already_set()),
+      [StatusCode::GATEWAY_TIMEOUT; 4]
+    );
+  }
+  // CAT-21 😺 - END
 
   #[test]
   fn outputs_rejects_null_and_unbound_outpoints() {

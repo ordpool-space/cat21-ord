@@ -1676,6 +1676,7 @@ impl Index {
   pub fn missing_inscriptions(
     &self,
     inscription_ids: &[InscriptionId],
+    cancelled: &dyn Fn() -> bool, // CAT-21 😺
   ) -> Result<Vec<InscriptionId>> {
     let rtx = self.database.begin_read()?;
     let table = rtx.open_table(INSCRIPTION_ID_TO_SEQUENCE_NUMBER)?;
@@ -1683,6 +1684,7 @@ impl Index {
     let mut missing = Vec::new();
 
     for &inscription_id in inscription_ids {
+      ensure!(!cancelled(), "request cancelled"); // CAT-21 😺
       if table.get(&inscription_id.store())?.is_none() {
         missing.push(inscription_id);
       }
@@ -2683,15 +2685,18 @@ impl Index {
   }
 
   pub(crate) fn get_output_info(&self, outpoint: OutPoint) -> Result<Option<(api::Output, TxOut)>> {
-    self.get_output_info_in_batch(outpoint, &mut None)
+    self.get_output_info_in_batch(outpoint, &mut None, &|| false)
   }
 
   /// `get_output_info` for one output of a batch. `last_transaction` is shared
-  /// by the outputs of the batch (see `get_spent_output`).
+  /// by the outputs of the batch (see `get_spent_output`). Fails once
+  /// `cancelled` is true, which is asked before and after a transaction is
+  /// fetched, the most expensive step.
   pub(crate) fn get_output_info_in_batch(
     &self,
     outpoint: OutPoint,
     last_transaction: &mut Option<LastTransaction>,
+    cancelled: &dyn Fn() -> bool,
   ) -> Result<Option<(api::Output, TxOut)>> {
     // CAT-21 😺 - END
     let sat_ranges = self.list(outpoint)?;
@@ -2728,11 +2733,15 @@ impl Index {
         txout = output;
       } else {
         // CAT-21 😺 - START
+        ensure!(!cancelled(), "request cancelled");
+
         let Some((output, output_confirmations)) =
           self.get_spent_output(outpoint, last_transaction)?
         else {
           return Ok(None);
         };
+
+        ensure!(!cancelled(), "request cancelled");
 
         confirmations = output_confirmations;
         // CAT-21 😺 - END

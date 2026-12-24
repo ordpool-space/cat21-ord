@@ -9,6 +9,10 @@ on:
     - master
   workflow_dispatch:
 
+# CAT-21 😺: the default token only reads; a job that writes says so itself
+permissions:
+  contents: read
+
 defaults:
   run:
     shell: bash

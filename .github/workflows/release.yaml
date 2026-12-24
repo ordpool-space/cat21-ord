@@ -5,12 +5,18 @@ on:
     tags:
     - '*'
 
+# CAT-21 😺: the default token only reads; a job that writes says so itself
+permissions:
+  contents: read
+
 defaults:
   run:
     shell: bash
 
 jobs:
   release:
+    permissions:
+      contents: write # Publish Archive creates the GitHub release
     strategy:
       fail-fast: false
       matrix:

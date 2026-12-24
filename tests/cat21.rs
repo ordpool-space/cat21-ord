@@ -1068,6 +1068,33 @@ fn batch_limit_defaults_to_1000_with_index_cat21() {
 }
 
 #[test]
+fn batch_sat_range_limit_defaults_to_100000_with_index_cat21() {
+  let core = mockcore::spawn();
+  core.mine_blocks(101);
+  let inputs = (1..=101)
+    .map(|height| (height, 0, 0, Witness::new()))
+    .collect::<Vec<_>>();
+  let txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &inputs,
+    ..default()
+  });
+  core.mine_blocks(1);
+  let output = OutPoint::new(txid, 0);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-sats"]);
+  ord.sync_server();
+  assert_eq!(post_outpoints(&ord, &[output; 990]).0, StatusCode::OK);
+  assert_eq!(
+    post_outpoints(&ord, &[output; 991]).0,
+    StatusCode::BAD_REQUEST
+  );
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-sats"]);
+  ord.sync_server();
+  assert_eq!(post_outpoints(&ord, &[output; 991]).0, StatusCode::OK);
+}
+
+#[test]
 fn batch_limit_without_index_cat21_has_no_default() {
   let core = mockcore::spawn();
   let ord = TestServer::spawn(&core);

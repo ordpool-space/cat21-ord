@@ -59,6 +59,13 @@ const PAGE_SIZE: usize = 100;
 /// `POST /outputs`, `/inscriptions` and `/missing`.
 const CAT21_DEFAULT_BATCH_LIMIT: usize = 1000;
 
+/// Limit on the sat ranges in one answer of `POST /outputs` with
+/// `--index-cat21` when `--batch-sat-range-limit` is not given. An answer takes
+/// about 300 bytes of memory per sat range while it is built (the ranges, the
+/// JSON text and the copies the cat21 text layer makes of it), so 100,000
+/// ranges take about 30 MB per request.
+const CAT21_DEFAULT_BATCH_SAT_RANGE_LIMIT: usize = 100_000;
+
 /// Address output limit with `--index-cat21` when `--address-output-limit` is
 /// not given. Derived from the read cost per output, measured on a release
 /// build with a warm cache: `/address/<address>` takes about 2 µs per output
@@ -128,6 +135,13 @@ pub struct Server {
     help = "Reject JSON API batch requests for more than <BATCH_LIMIT> items."
   )]
   pub(crate) batch_limit: Option<usize>,
+  // CAT-21 😺 - START
+  #[arg(
+    long,
+    help = "Reject JSON API batch requests for outputs with more than <BATCH_SAT_RANGE_LIMIT> sat ranges in total. A request for a single output is always answered. [default with --index-cat21: 100000]"
+  )]
+  pub(crate) batch_sat_range_limit: Option<usize>,
+  // CAT-21 😺 - END
   #[arg(
     long,
     help = "Use <CSP_ORIGIN> in Content-Security-Policy header. Set this to the public-facing URL of your ord instance."
@@ -253,6 +267,12 @@ impl Server {
           .batch_limit
           .or(settings.batch_limit())
           .or(settings.index_cat21().then_some(CAT21_DEFAULT_BATCH_LIMIT)),
+        // CAT-21 😺
+        batch_sat_range_limit: self.batch_sat_range_limit.or(
+          settings
+            .index_cat21()
+            .then_some(CAT21_DEFAULT_BATCH_SAT_RANGE_LIMIT),
+        ),
         chain: settings.chain(),
         csp_origin: self.csp_origin.clone(),
         index_cat21: settings.index_cat21(), // CAT-21 😺
@@ -1514,20 +1534,35 @@ impl Server {
           }
         }
 
-        let requested = outputs.iter().copied().collect::<BTreeSet<OutPoint>>();
+        let mut requested = BTreeMap::<OutPoint, usize>::new();
+        for outpoint in &outputs {
+          *requested.entry(*outpoint).or_default() += 1;
+        }
+
         let mut infos = BTreeMap::new();
+        let mut sat_ranges = 0;
         let mut last_transaction = None;
 
         for outpoint in &outputs {
           if !infos.contains_key(outpoint) {
             let first = OutPoint::new(outpoint.txid, 0);
             let last = OutPoint::new(outpoint.txid, u32::MAX);
-            for &sibling in requested.range(first..=last) {
+            for (&sibling, repeats) in requested.range(first..=last) {
               cancelled.check()?;
               let info = index
                 .get_output_info_in_batch(sibling, &mut last_transaction, &|| cancelled.is_set());
               cancelled.check()?;
-              infos.insert(sibling, info?.map(|(info, _)| info));
+              let info = info?.map(|(info, _)| info);
+
+              // The answer names a repeated output's sat ranges every time.
+              if let Some(ranges) = info.as_ref().and_then(|info| info.sat_ranges.as_ref()) {
+                sat_ranges += ranges.len() * repeats;
+              }
+              if outputs.len() > 1 {
+                server_config.check_batch_sat_range_limit(sat_ranges)?;
+              }
+
+              infos.insert(sibling, info);
             }
           }
 

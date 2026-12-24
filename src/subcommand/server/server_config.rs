@@ -5,6 +5,7 @@ pub struct ServerConfig {
   pub accept_offers: bool,
   pub address_output_limit: Option<usize>, // CAT-21 😺
   pub batch_limit: Option<usize>,
+  pub batch_sat_range_limit: Option<usize>, // CAT-21 😺
   pub chain: Chain,
   pub csp_origin: Option<String>,
   pub decompress: bool,
@@ -27,6 +28,20 @@ impl ServerConfig {
       Ok(())
     }
   }
+
+  // CAT-21 😺 - START
+  pub(super) fn check_batch_sat_range_limit(&self, count: usize) -> ServerResult<()> {
+    if let Some(limit) = self.batch_sat_range_limit
+      && count > limit
+    {
+      Err(ServerError::BadRequest(format!(
+        "outputs of the request exceed batch limit of {limit} sat ranges, request fewer at a time"
+      )))
+    } else {
+      Ok(())
+    }
+  }
+  // CAT-21 😺 - END
 
   pub(super) fn preview_content_security_policy(
     &self,

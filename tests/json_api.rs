@@ -1262,3 +1262,49 @@ fn an_inscription_batch_looks_up_a_repeated_inscription_once() {
   let repeated = [second, first, second, second, first];
   assert_eq!(post(&repeated), (repeated.to_vec(), once));
 }
+
+#[test]
+fn an_output_batch_is_limited_by_its_sat_ranges() {
+  let core = mockcore::spawn();
+  core.mine_blocks(3);
+  let txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[
+      (1, 0, 0, Witness::new()),
+      (2, 0, 0, Witness::new()),
+      (3, 0, 0, Witness::new()),
+    ],
+    ..default()
+  });
+  core.mine_blocks(1);
+  let three_ranges = OutPoint::new(txid, 0);
+
+  let limited = |limit| {
+    let ord = TestServer::spawn_with_server_args(
+      &core,
+      &["--index-sats"],
+      &["--batch-sat-range-limit", limit],
+    );
+    ord.sync_server();
+    ord
+  };
+
+  // Repeats count, because the answer holds the ranges of each.
+  let ord = limited("6");
+  assert_eq!(post_outpoints(&ord, &[three_ranges; 2]).0, StatusCode::OK);
+  assert_eq!(
+    post_outpoints(&ord, &[three_ranges; 3]),
+    (
+      StatusCode::BAD_REQUEST,
+      "outputs of the request exceed batch limit of 6 sat ranges, request fewer at a time"
+        .to_string()
+    )
+  );
+
+  // One output is answered whatever its size, alone in a batch or by GET.
+  let ord = limited("2");
+  assert_eq!(post_outpoints(&ord, &[three_ranges]).0, StatusCode::OK);
+  assert_eq!(
+    ord.json_request(format!("/output/{three_ranges}")).status(),
+    StatusCode::OK
+  );
+}

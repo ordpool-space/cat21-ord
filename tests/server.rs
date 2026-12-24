@@ -15,7 +15,7 @@ fn run() {
 
   let mut command = builder.command();
 
-  let mut child = command.spawn().unwrap();
+  let _child = KillOnDrop::new(command.spawn().unwrap());
 
   for attempt in 0.. {
     if let Ok(response) = reqwest::blocking::get(format!("http://localhost:{port}/status"))
@@ -30,9 +30,6 @@ fn run() {
 
     thread::sleep(Duration::from_millis(50));
   }
-
-  child.kill().unwrap();
-  child.wait().unwrap();
 }
 
 #[test]
@@ -780,7 +777,7 @@ fn run_no_sync() {
 
   let mut command = builder.command();
 
-  let mut child = command.spawn().unwrap();
+  let child = KillOnDrop::new(command.spawn().unwrap());
 
   core.mine_blocks(1);
 
@@ -799,8 +796,7 @@ fn run_no_sync() {
     thread::sleep(Duration::from_millis(50));
   }
 
-  child.kill().unwrap();
-  child.wait().unwrap();
+  drop(child);
 
   let builder = CommandBuilder::new(format!(
     "server --no-sync --address 127.0.0.1 --http-port {port}",
@@ -810,7 +806,7 @@ fn run_no_sync() {
 
   let mut command = builder.command();
 
-  let mut child = command.spawn().unwrap();
+  let _child = KillOnDrop::new(command.spawn().unwrap());
 
   core.mine_blocks(2);
 
@@ -828,9 +824,6 @@ fn run_no_sync() {
 
     thread::sleep(Duration::from_millis(50));
   }
-
-  child.kill().unwrap();
-  child.wait().unwrap();
 }
 
 #[test]
@@ -850,7 +843,7 @@ fn authentication() {
 
   let mut command = builder.command();
 
-  let mut child = command.spawn().unwrap();
+  let _child = KillOnDrop::new(command.spawn().unwrap());
 
   for attempt in 0.. {
     if let Ok(response) = reqwest::blocking::get(format!("http://localhost:{port}"))
@@ -873,9 +866,6 @@ fn authentication() {
     .unwrap();
 
   assert_eq!(response.status(), 200);
-
-  child.kill().unwrap();
-  child.wait().unwrap();
 }
 
 #[cfg(unix)]
@@ -935,7 +925,7 @@ fn ctrl_c() {
 
   spawn.child.wait().unwrap();
 
-  CommandBuilder::new(format!(
+  let _spawn = CommandBuilder::new(format!(
     "server --no-sync --address 127.0.0.1 --http-port {port}"
   ))
   .temp_dir(tempdir)
@@ -951,6 +941,63 @@ fn ctrl_c() {
 
     if attempt == 100 {
       panic!("Server did not respond to status check",);
+    }
+
+    thread::sleep(Duration::from_millis(50));
+  }
+}
+
+/// Whoever reads the server's stderr can be gone before the server, as after an
+/// aborted test run. SIGTERM must still stop it.
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_server_whose_stderr_is_closed() {
+  use nix::{
+    sys::signal::{self, Signal},
+    unistd::Pid,
+  };
+
+  let core = mockcore::spawn();
+
+  let port = TcpListener::bind("127.0.0.1:0")
+    .unwrap()
+    .local_addr()
+    .unwrap()
+    .port();
+
+  let mut spawn = CommandBuilder::new(format!("server --address 127.0.0.1 --http-port {port}"))
+    .core(&core)
+    .spawn();
+
+  for attempt in 0.. {
+    if let Ok(response) = reqwest::blocking::get(format!("http://localhost:{port}/status"))
+      && response.status() == 200
+    {
+      break;
+    }
+
+    if attempt == 100 {
+      panic!("Server did not respond to status check",);
+    }
+
+    thread::sleep(Duration::from_millis(50));
+  }
+
+  drop(spawn.child.stderr.take());
+
+  signal::kill(
+    Pid::from_raw(spawn.child.id().try_into().unwrap()),
+    Signal::SIGTERM,
+  )
+  .unwrap();
+
+  for attempt in 0.. {
+    if spawn.child.try_wait().unwrap().is_some() {
+      break;
+    }
+
+    if attempt == 200 {
+      panic!("Server did not stop");
     }
 
     thread::sleep(Duration::from_millis(50));

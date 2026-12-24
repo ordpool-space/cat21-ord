@@ -28,8 +28,46 @@ impl ToArgs for Vec<String> {
   }
 }
 
+/// A child process that is killed and reaped when a test ends without waiting
+/// for it, a panic included.
+pub(crate) struct KillOnDrop(Option<Child>);
+
+impl KillOnDrop {
+  pub(crate) fn new(child: Child) -> Self {
+    Self(Some(child))
+  }
+
+  fn into_inner(mut self) -> Child {
+    self.0.take().unwrap()
+  }
+}
+
+impl std::ops::Deref for KillOnDrop {
+  type Target = Child;
+
+  fn deref(&self) -> &Child {
+    self.0.as_ref().unwrap()
+  }
+}
+
+impl std::ops::DerefMut for KillOnDrop {
+  fn deref_mut(&mut self) -> &mut Child {
+    self.0.as_mut().unwrap()
+  }
+}
+
+impl Drop for KillOnDrop {
+  fn drop(&mut self) {
+    if let Some(child) = &mut self.0 {
+      // Both fail only for a child that is already gone.
+      let _ = child.kill();
+      let _ = child.wait();
+    }
+  }
+}
+
 pub(crate) struct Spawn {
-  pub(crate) child: Child,
+  pub(crate) child: KillOnDrop,
   expected_exit_code: i32,
   expected_stderr: Expected,
   expected_stdout: Expected,
@@ -39,7 +77,7 @@ pub(crate) struct Spawn {
 impl Spawn {
   #[track_caller]
   fn run(self) -> (Arc<TempDir>, String) {
-    let output = self.child.wait_with_output().unwrap();
+    let output = self.child.into_inner().wait_with_output().unwrap();
 
     let stdout = str::from_utf8(&output.stdout).unwrap();
     let stderr = str::from_utf8(&output.stderr).unwrap();
@@ -248,7 +286,7 @@ impl<'a> CommandBuilder<'a> {
     }
 
     let mut command = self.command();
-    let child = command.spawn().unwrap();
+    let child = KillOnDrop::new(command.spawn().unwrap());
 
     child
       .stdin

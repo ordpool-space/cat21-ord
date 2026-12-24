@@ -7,6 +7,7 @@ pub struct State {
   pub descriptors: Vec<(String, bitcoincore_rpc::json::Timestamp)>,
   pub fail_lock_unspent: bool,
   pub get_raw_transaction_calls: u64,
+  pub get_tx_out_calls: u64, // CAT-21 😺
   pub hashes: Vec<BlockHash>,
   pub loaded_wallets: BTreeSet<String>,
   pub locked: BTreeSet<OutPoint>,
@@ -38,6 +39,7 @@ impl State {
       descriptors: Vec::new(),
       fail_lock_unspent,
       get_raw_transaction_calls: 0,
+      get_tx_out_calls: 0,
       hashes,
       loaded_wallets: BTreeSet::new(),
       locked: BTreeSet::new(),

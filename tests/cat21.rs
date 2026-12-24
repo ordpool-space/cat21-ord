@@ -1303,6 +1303,58 @@ fn a_batch_past_the_timeout_stops_and_frees_its_slot() {
   assert_eq!(core.state().get_raw_transaction_calls, calls);
 }
 
+#[test]
+fn an_address_listing_past_the_timeout_stops_and_frees_its_slot() {
+  let core = mockcore::spawn();
+  let ord = TestServer::spawn_with_server_args(
+    &core,
+    &["--index-cat21", "--index-addresses"],
+    &["--max-concurrent-requests", "1", "--request-timeout", "1s"],
+  );
+
+  let address = core.state().new_address(false);
+  core.mine_blocks(1);
+  core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    outputs: 5,
+    recipient: Some(address.clone()),
+    ..default()
+  });
+  core.mine_blocks(1);
+  ord.sync_server();
+
+  let list = || {
+    let response = reqwest::blocking::Client::new()
+      .get(ord.url().join(&format!("/outputs/{address}")).unwrap())
+      .header(reqwest::header::ACCEPT, "application/json")
+      .send()
+      .unwrap();
+    (response.status(), response.text().unwrap())
+  };
+
+  let calls = core.state().get_tx_out_calls;
+  let (status, body) = list();
+  assert_eq!(status, StatusCode::OK);
+  let listed = serde_json::from_str::<Vec<serde_json::Value>>(&body).unwrap();
+  let listed = u64::try_from(listed.len()).unwrap();
+  assert!(listed > 1);
+  assert_eq!(core.state().get_tx_out_calls, calls + listed);
+
+  // The node answers nothing while its state is locked, so the listing is
+  // stuck in its first lookup when its time runs out.
+  let state = core.state();
+  let calls = state.get_tx_out_calls;
+  assert_eq!(
+    list(),
+    (StatusCode::GATEWAY_TIMEOUT, "request timed out".to_string())
+  );
+  drop(state);
+
+  // Only the lookup that was stuck still reaches the node.
+  assert_eq!(get_unsynced(&ord, "/blockcount").0, StatusCode::OK);
+  assert_eq!(core.state().get_tx_out_calls, calls + 1);
+}
+
 /// A cat21 wallet holding one output whose first sat carries two cats: the
 /// mint cat and the bonus cat the nLockTime=21 move minted onto it. Returns
 /// both cat ids and a PSBT that spends that output as the seller input and

@@ -242,7 +242,9 @@ impl Api for Server {
     vout: u32,
     _include_mempool: Option<bool>,
   ) -> Result<Option<Value>, jsonrpc_core::Error> {
-    let state = self.state();
+    let mut state = self.state();
+
+    state.get_tx_out_calls += 1; // CAT-21 😺
 
     let Some(value) = state.utxos.get(&OutPoint { txid, vout }) else {
       return Ok(None);

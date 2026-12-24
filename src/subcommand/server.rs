@@ -1591,6 +1591,7 @@ impl Server {
   async fn outputs_address(
     Extension(server_config): Extension<Arc<ServerConfig>>,
     Extension(index): Extension<Arc<Index>>,
+    cancelled: Option<Extension<load_limit::Cancelled>>, // CAT-21 😺
     AcceptJson(accept_json): AcceptJson,
     Path(address): Path<Address<NetworkUnchecked>>,
     Query(query): Query<OutputsQuery>,
@@ -1630,8 +1631,14 @@ impl Server {
 
       let outputs = index.get_address_info(&address)?;
 
+      // CAT-21 😺 - START
+      let Extension(cancelled) = cancelled.unwrap_or_default();
+      let mut last_transaction = None;
+      // CAT-21 😺 - END
+
       let mut response = Vec::new();
       for output in outputs.into_iter() {
+        cancelled.check()?; // CAT-21 😺
         let include = match output_type {
           OutputType::Any => true,
           OutputType::Cardinal => {
@@ -1655,14 +1662,18 @@ impl Server {
         };
 
         if include {
-          let (output_info, _) = index
-            .get_output_info(output)?
-            .ok_or_not_found(|| format!("output {output}"))?;
+          // CAT-21 😺 - START
+          let output_info =
+            index.get_output_info_in_batch(output, &mut last_transaction, &|| cancelled.is_set());
+          cancelled.check()?;
+          let (output_info, _) = output_info?.ok_or_not_found(|| format!("output {output}"))?;
+          // CAT-21 😺 - END
 
           response.push(output_info);
         }
       }
 
+      cancelled.check()?; // CAT-21 😺
       Ok(Json(response).into_response())
     })
   }

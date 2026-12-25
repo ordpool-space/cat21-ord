@@ -3,7 +3,8 @@
 use {
   self::{command_builder::CommandBuilder, expected::Expected, test_server::TestServer},
   bitcoin::{
-    Amount, Network, OutPoint, Psbt, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
+    Amount, Network, OutPoint, Psbt, ScriptBuf, Sequence, TapSighashType, Transaction, TxIn, TxOut,
+    Txid, Witness,
     address::{Address, NetworkUnchecked},
     blockdata::locktime::absolute::LockTime,
     opcodes, script,
@@ -29,7 +30,7 @@ use {
     collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Write},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -57,6 +58,7 @@ mod expected;
 mod test_server;
 
 mod balances;
+mod cat21; // CAT-21 😺
 mod decode;
 mod epochs;
 mod find;
@@ -68,6 +70,7 @@ mod parse;
 mod runes;
 mod server;
 mod settings;
+mod stderr;
 mod subsidy;
 mod supply;
 mod traits;
@@ -348,6 +351,8 @@ fn batch(core: &mockcore::Handle, ord: &TestServer, batchfile: batch::File) -> E
 
   let RuneId { block, tx } = id;
 
+  let turbo_class = if turbo { " class=turbo" } else { "" };
+
   ord.assert_response_regex(
     format!("/rune/{rune}"),
     format!(
@@ -372,7 +377,7 @@ fn batch(core: &mockcore::Handle, ord: &TestServer, batchfile: batch::File) -> E
   <dt>symbol</dt>
   <dd>{symbol}</dd>
   <dt>turbo</dt>
-  <dd>{turbo}</dd>
+  <dd{turbo_class}>{turbo}</dd>
   <dt>etching</dt>
   <dd><a class=collapse href=/tx/{reveal}>{reveal}</a></dd>
   <dt>parent</dt>
@@ -441,4 +446,44 @@ fn envelope(payload: &[&[u8]]) -> Witness {
 
 fn default<T: Default>() -> T {
   Default::default()
+}
+
+/// The outputs of `count` transactions with `outputs` outputs each, all spent.
+pub(crate) fn spent_outputs(
+  core: &mockcore::Handle,
+  count: usize,
+  outputs: usize,
+) -> Vec<OutPoint> {
+  let mut spent = Vec::new();
+  for _ in 0..count {
+    let height = usize::try_from(core.height()).unwrap();
+    core.mine_blocks(1);
+    let txid = core.broadcast_tx(TransactionTemplate {
+      inputs: &[(height + 1, 0, 0, Witness::new())],
+      outputs,
+      ..default()
+    });
+    core.mine_blocks(1);
+    let inputs = (0..outputs)
+      .map(|vout| (height + 2, 1, vout, Witness::new()))
+      .collect::<Vec<_>>();
+    core.broadcast_tx(TransactionTemplate {
+      inputs: &inputs,
+      ..default()
+    });
+    core.mine_blocks(1);
+    spent.extend((0..outputs).map(|vout| OutPoint::new(txid, vout.try_into().unwrap())));
+  }
+  spent
+}
+
+/// `POST /outputs` that skips the index sync, for use while the node is stalled.
+pub(crate) fn post_outpoints(ord: &TestServer, outpoints: &[OutPoint]) -> (StatusCode, String) {
+  let response = reqwest::blocking::Client::new()
+    .post(ord.url().join("/outputs").unwrap())
+    .header(reqwest::header::ACCEPT, "application/json")
+    .json(outpoints)
+    .send()
+    .unwrap();
+  (response.status(), response.text().unwrap())
 }

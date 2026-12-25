@@ -16,10 +16,12 @@ use {
   self::{
     arguments::Arguments,
     blocktime::Blocktime,
+    client_ext::ClientExt,
     decimal::Decimal,
     deserialize_from_str::DeserializeFromStr,
     fund_raw_transaction::fund_raw_transaction,
     index::BitcoinCoreRpcResultExt,
+    input_weight::InputWeight,
     inscriptions::{
       inscription_id,
       media::{self, ImageRendering, Media},
@@ -27,6 +29,7 @@ use {
     },
     into_u64::IntoU64,
     into_usize::IntoUsize,
+    list::List,
     option_ext::OptionExt,
     outgoing::Outgoing,
     representation::Representation,
@@ -39,8 +42,8 @@ use {
   anyhow::{Context, Error, anyhow, bail, ensure},
   bip39::Mnemonic,
   bitcoin::{
-    Amount, Block, KnownHrp, Network, OutPoint, Psbt, Script, ScriptBuf, Sequence, SignedAmount,
-    Transaction, TxIn, TxOut, Txid, Witness,
+    AddressType, Amount, Block, KnownHrp, Network, OutPoint, Psbt, Script, ScriptBuf, Sequence,
+    SignedAmount, Transaction, TxIn, TxOut, Txid, Witness,
     address::{Address, NetworkUnchecked},
     blockdata::{
       constants::{DIFFCHANGE_INTERVAL, MAX_SCRIPT_ELEMENT_SIZE, SUBSIDY_HALVING_INTERVAL},
@@ -73,7 +76,7 @@ use {
     backtrace::BacktraceStatus,
     borrow::Cow,
     cmp,
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet, btree_map},
     env,
     ffi::OsString,
     fmt::{self, Display, Formatter},
@@ -106,6 +109,9 @@ pub use self::{
   wallet::transaction_builder::{Target, TransactionBuilder},
 };
 
+#[macro_use]
+mod macros;
+
 #[cfg(test)]
 #[macro_use]
 mod test;
@@ -117,16 +123,18 @@ pub mod api;
 pub mod arguments;
 mod blocktime;
 pub mod chain;
+mod client_ext;
 pub mod decimal;
 mod deserialize_from_str;
 mod error;
 mod fee_rate;
 mod fund_raw_transaction;
 pub mod index;
+mod input_weight;
 mod inscriptions;
 mod into_u64;
 mod into_usize;
-mod macros;
+mod list;
 mod object;
 mod option_ext;
 pub mod options;
@@ -145,6 +153,8 @@ pub mod wallet;
 
 type Result<T = (), E = Error> = std::result::Result<T, E>;
 type SnafuResult<T = (), E = SnafuError> = std::result::Result<T, E>;
+
+type BlockHeader = bitcoin::block::Header;
 
 const BROTLI: &str = "br";
 const BROTLI_BUFFER_SIZE: usize = 4096;
@@ -265,13 +275,13 @@ pub fn main() {
 
     eprintln!("Shutting down gracefully. Press <CTRL-C> again to shutdown immediately.");
 
+    gracefully_shut_down_indexer();
+
     LISTENERS
       .lock()
       .unwrap()
       .iter()
       .for_each(|handle| handle.graceful_shutdown(Some(Duration::from_millis(100))));
-
-    gracefully_shut_down_indexer();
   })
   .expect("Error setting <CTRL-C> handler");
 

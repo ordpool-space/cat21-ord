@@ -7,6 +7,11 @@ on:
   pull_request:
     branches:
     - master
+  workflow_dispatch:
+
+# CAT-21 😺: the default token only reads; a job that writes says so itself
+permissions:
+  contents: read
 
 defaults:
   run:
@@ -17,22 +22,25 @@ env:
 
 jobs:
   docs:
+    if: false # CAT-21 😺: disabled, we don't deploy upstream docs
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
-      uses: actions-rs/toolchain@v1
+      uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
       with:
         override: true
-        toolchain: stable
+        toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Install `mdbook`
       run: cargo install mdbook@0.4.52
 
     - name: Install `mdbook-i18n-helpers`
+      env:
+        CFLAGS: -std=gnu17
       run: cargo install mdbook-i18n-helpers@0.3.6
 
     - name: Install `mdbook-linkcheck`
@@ -54,7 +62,7 @@ jobs:
         done
 
     - name: Deploy Pages
-      uses: peaceiris/actions-gh-pages@v4
+      uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
       if: github.ref == 'refs/heads/master'
       with:
         github_token: ${{secrets.GITHUB_TOKEN}}
@@ -65,16 +73,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
-      uses: actions-rs/toolchain@v1
+      uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
       with:
         components: clippy, rustfmt
         override: true
-        toolchain: stable
+        toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Clippy
       run: cargo clippy --all --all-targets
@@ -98,15 +106,34 @@ jobs:
     runs-on: ${{matrix.os}}
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
-      uses: actions-rs/toolchain@v1
+      uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
       with:
         profile: minimal
-        toolchain: stable
+        toolchain: 1.97.0  # CAT-21 😺: mirrors rust-toolchain.toml so CI can't drift onto a newer stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+    # CAT-21 😺: windows retries up to 3x before hard-failing. Upstream ord's
+    # integration harness races its ord server against bitcoind on the slow
+    # windows runner ("N blocks behind bitcoind"), failing a different random
+    # test each run. Retries absorb that transient flake; a persistent failure
+    # (a real windows regression) still reds the build after the third attempt.
+    # unix runs once so a genuine failure there reds immediately, no 3x wait.
     - name: Test
-      run: cargo test --all
+      run: |
+        attempts=1
+        [ "${{ matrix.os }}" = "windows-latest" ] && attempts=3
+        for i in $(seq 1 "$attempts"); do
+          echo "::group::cargo test --all (attempt $i/$attempts)"
+          if cargo test --all; then
+            echo "::endgroup::"
+            exit 0
+          fi
+          echo "::endgroup::"
+          echo "attempt $i/$attempts failed"
+        done
+        echo "cargo test --all failed after $attempts attempt(s)"
+        exit 1

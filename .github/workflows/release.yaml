@@ -5,12 +5,18 @@ on:
     tags:
     - '*'
 
+# CAT-21 😺: the default token only reads; a job that writes says so itself
+permissions:
+  contents: read
+
 defaults:
   run:
     shell: bash
 
 jobs:
   release:
+    permissions:
+      contents: write # Publish Archive creates the GitHub release
     strategy:
       fail-fast: false
       matrix:
@@ -36,10 +42,10 @@ jobs:
     runs-on: ${{matrix.os}}
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
     - name: Install Rust Toolchain Components
-      uses: actions-rs/toolchain@v1
+      uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
       with:
         override: true
         target: ${{ matrix.target }}
@@ -71,7 +77,7 @@ jobs:
       shell: bash
 
     - name: Publish Archive
-      uses: softprops/action-gh-release@v0.1.15
+      uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v0.1.15
       if: ${{ startsWith(github.ref, 'refs/tags/') }}
       with:
         draft: false

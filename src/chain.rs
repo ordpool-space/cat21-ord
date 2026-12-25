@@ -57,6 +57,21 @@ impl Chain {
     Rune::first_rune_height(self.into())
   }
 
+  // CAT-21 😺 - START: mainnet start height for `--index-cat21`, which replaces
+  // first_inscription_height so ord skips earlier blocks. It lies below the
+  // genesis cat (cat #0, block 824205, txid 98316dcb...ac03892), so cat #0 is
+  // inside the scanned range.
+  pub(crate) fn first_cat21_height(self) -> u32 {
+    match self {
+      Self::Mainnet => 815855,
+      Self::Regtest => 0,
+      Self::Signet => 0,
+      Self::Testnet => 0,
+      Self::Testnet4 => 0,
+    }
+  }
+  // CAT-21 😺 - END
+
   pub(crate) fn jubilee_height(self) -> u32 {
     match self {
       Self::Mainnet => 824544,
@@ -65,6 +80,17 @@ impl Chain {
       Self::Testnet => 2544192,
       Self::Testnet4 => 0,
     }
+  }
+
+  pub(crate) fn subsidy_halving_interval(self) -> u32 {
+    match self {
+      Self::Mainnet | Self::Signet | Self::Testnet | Self::Testnet4 => SUBSIDY_HALVING_INTERVAL,
+      Self::Regtest => 150,
+    }
+  }
+
+  pub(crate) fn subsidy(self, height: Height) -> u64 {
+    Epoch(height.n() / self.subsidy_halving_interval()).subsidy()
   }
 
   pub(crate) fn genesis_block(self) -> Block {

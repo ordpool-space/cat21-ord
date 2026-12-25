@@ -6,6 +6,8 @@ pub struct State {
   pub change_addresses: BTreeSet<Address>,
   pub descriptors: Vec<(String, bitcoincore_rpc::json::Timestamp)>,
   pub fail_lock_unspent: bool,
+  pub get_raw_transaction_calls: u64,
+  pub get_tx_out_calls: u64, // CAT-21 😺
   pub hashes: Vec<BlockHash>,
   pub loaded_wallets: BTreeSet<String>,
   pub locked: BTreeSet<OutPoint>,
@@ -36,6 +38,8 @@ impl State {
       change_addresses: BTreeSet::new(),
       descriptors: Vec::new(),
       fail_lock_unspent,
+      get_raw_transaction_calls: 0,
+      get_tx_out_calls: 0,
       hashes,
       loaded_wallets: BTreeSet::new(),
       locked: BTreeSet::new(),
@@ -109,6 +113,21 @@ impl State {
     }
 
     addresses
+  }
+
+  pub(crate) fn subsidy(&self) -> u64 {
+    let interval = match self.network {
+      Network::Regtest => 150,
+      _ => 210_000,
+    };
+
+    let halvings = self.hashes.len() / interval;
+
+    if halvings < 64 {
+      (50 * COIN_VALUE) >> halvings
+    } else {
+      0
+    }
   }
 
   #[track_caller]
@@ -254,7 +273,7 @@ impl State {
 
     let mut tx = Transaction {
       version: Version(2),
-      lock_time: LockTime::ZERO,
+      lock_time: LockTime::from_consensus(template.lock_time), // CAT-21 😺
       input,
       output: (0..template.outputs)
         .map(|i| TxOut {

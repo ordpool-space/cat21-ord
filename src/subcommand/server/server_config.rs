@@ -3,16 +3,46 @@ use super::*;
 #[derive(Default)]
 pub struct ServerConfig {
   pub accept_offers: bool,
+  pub address_output_limit: Option<usize>, // CAT-21 😺
+  pub batch_limit: Option<usize>,
+  pub batch_sat_range_limit: Option<usize>, // CAT-21 😺
   pub chain: Chain,
   pub csp_origin: Option<String>,
   pub decompress: bool,
   pub domain: Option<String>,
+  pub index_cat21: bool, // CAT-21 😺
   pub index_sats: bool,
   pub json_api_enabled: bool,
   pub proxy: Option<Url>,
 }
 
 impl ServerConfig {
+  pub(super) fn check_batch_limit(&self, count: usize) -> ServerResult<()> {
+    if let Some(limit) = self.batch_limit
+      && count > limit
+    {
+      Err(ServerError::BadRequest(format!(
+        "request for {count} items exceeds batch limit of {limit}"
+      )))
+    } else {
+      Ok(())
+    }
+  }
+
+  // CAT-21 😺 - START
+  pub(super) fn check_batch_sat_range_limit(&self, count: usize) -> ServerResult<()> {
+    if let Some(limit) = self.batch_sat_range_limit
+      && count > limit
+    {
+      Err(ServerError::BadRequest(format!(
+        "outputs of the request exceed batch limit of {limit} sat ranges, request fewer at a time"
+      )))
+    } else {
+      Ok(())
+    }
+  }
+  // CAT-21 😺 - END
+
   pub(super) fn preview_content_security_policy(
     &self,
     media: Media,

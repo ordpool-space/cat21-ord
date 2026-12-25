@@ -81,7 +81,7 @@ use {
     ffi::OsString,
     fmt::{self, Display, Formatter},
     fs::{self, File},
-    io::{self, BufReader, Cursor, Read, Write},
+    io::{self, BufReader, Cursor, Read},
     mem,
     net::{SocketAddr, ToSocketAddrs},
     path::{Path, PathBuf},
@@ -271,11 +271,7 @@ pub fn main() {
       process::exit(1);
     }
 
-    // `eprintln!` would panic and end this thread if stderr is closed
-    let _ = writeln!(
-      io::stderr(),
-      "Shutting down gracefully. Press <CTRL-C> again to shutdown immediately."
-    );
+    eprintln!("Shutting down gracefully. Press <CTRL-C> again to shutdown immediately.");
 
     gracefully_shut_down_indexer();
 

@@ -1542,4 +1542,152 @@ fn cat_spent_as_fee_by_a_mint_in_block_150_lands_in_the_coinbase_after_the_subsi
     case(Network::Regtest, "regtest", index_sats, 25 * COIN_VALUE);
   }
 }
+
+/// With `--index-inscription-history`, every cat move is a history row: cats
+/// are inscriptions to the index, so the upstream recorder covers them as is.
+#[test]
+fn cat_moves_are_recorded_with_inscription_history() {
+  let core = mockcore::spawn();
+  core.mine_blocks(2);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-inscription-history"]);
+
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A real envelope is not a cat and leaves no row in cat mode.
+  let envelope_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(
+      2,
+      0,
+      0,
+      envelope(&[b"ord", &[1], b"text/plain", &[], b"hello"]),
+    )],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A plain move: locktime 0, no bonus cat.
+  let move_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(3, 1, 0, Witness::new())],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  // A move with nLockTime=21: the cat moves and a bonus cat is minted.
+  let bonus_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(5, 1, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let mint = InscriptionId {
+    txid: mint_txid,
+    index: 0,
+  };
+
+  // The text layer renames `inscription` to `cat` in JSON keys.
+  let history = |path: String| {
+    let response = ord.json_request(path);
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_str::<serde_json::Value>(&response.text().unwrap()).unwrap()["moves"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|m| {
+        (
+          m["height"].as_u64().unwrap(),
+          m["txid"].as_str().unwrap().to_string(),
+          m["cat_id"].as_str().unwrap().to_string(),
+          m["cat_id"] == format!("{}i0", m["txid"].as_str().unwrap()),
+        )
+      })
+      .collect::<Vec<_>>()
+  };
+
+  let bonus = InscriptionId {
+    txid: bonus_txid,
+    index: 0,
+  };
+
+  pretty_assert_eq!(
+    history(format!("/history/inscription/{mint}")),
+    [
+      (3, mint_txid.to_string(), mint.to_string(), true),
+      (5, move_txid.to_string(), mint.to_string(), false),
+      (6, bonus_txid.to_string(), mint.to_string(), false),
+    ]
+  );
+
+  // The moved cat and the bonus cat, in the order ord places them.
+  let mut bonus_moves = history(format!("/history/tx/{bonus_txid}"));
+  bonus_moves.sort();
+  let mut expected = vec![
+    (6, bonus_txid.to_string(), mint.to_string(), false),
+    (6, bonus_txid.to_string(), bonus.to_string(), true),
+  ];
+  expected.sort();
+  pretty_assert_eq!(bonus_moves, expected);
+
+  assert!(history(format!("/history/tx/{envelope_txid}")).is_empty());
+
+  // The text layer turns the transaction page's section into "Cat Moves".
+  ord.assert_response_regex(
+    format!("/tx/{move_txid}"),
+    format!(r".*<h2>Cat Moves</h2>.*<a href=/cat/{mint}>Cat 0</a>.*"),
+  );
+}
+
+/// In cat mode the history links read `/history/cat/`, so they must resolve;
+/// "current owner" names the cat's own address row, never a row of its
+/// history.
+#[test]
+fn cat_history_links_resolve_and_only_the_owner_row_is_current_owner() {
+  let core = mockcore::spawn();
+  core.mine_blocks(2);
+
+  let ord = TestServer::spawn_with_args(&core, &["--index-cat21", "--index-inscription-history"]);
+
+  let mint_txid = core.broadcast_tx(TransactionTemplate {
+    inputs: &[(1, 0, 0, Witness::new())],
+    lock_time: 21,
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  core.broadcast_tx(TransactionTemplate {
+    inputs: &[(3, 1, 0, Witness::new())],
+    ..default()
+  });
+  core.mine_blocks(1);
+
+  let mint = InscriptionId {
+    txid: mint_txid,
+    index: 0,
+  };
+
+  let cat_page = ord.request(format!("/cat/{mint}")).text().unwrap();
+  assert!(
+    cat_page.contains(&format!("<a href=/history/cat/{mint}>all (2)</a>")),
+    "{cat_page}"
+  );
+  assert_eq!(cat_page.matches("<dt>current owner</dt>").count(), 1);
+  assert_eq!(cat_page.matches("<dt>recipient</dt>").count(), 2);
+
+  let history = ord.request(format!("/history/cat/{mint}"));
+  assert_eq!(history.status(), StatusCode::OK);
+  let history = history.text().unwrap();
+  assert!(
+    history.contains("<title>Cat 0 History</title>"),
+    "{history}"
+  );
+  assert_eq!(history.matches("<dt>current owner</dt>").count(), 0);
+  assert_eq!(history.matches("<dt>recipient</dt>").count(), 2);
+}
+
 // CAT-21 😺 - END

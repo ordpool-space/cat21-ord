@@ -999,7 +999,10 @@ impl Server {
     } else if path.starts_with("/cat/") {
       Some(format!("/inscription{}", &path[4..]))
     } else {
-      None
+      // The text layer turns /history/inscription/ links into /history/cat/.
+      path
+        .strip_prefix("/history/cat/")
+        .map(|rest| format!("/history/inscription/{rest}"))
     };
 
     if let Some(new_path) = new_path {

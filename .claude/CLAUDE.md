@@ -71,6 +71,7 @@ Why: every changed line is a potential conflict when upstream changes are brough
 | `--index-cat21` | REQUIRED, enables CAT-21 indexing mode |
 | `--index-sats` | REQUIRED, sat tracking for ordinal theory |
 | `--index-addresses` | recommended, address lookups |
+| `--index-inscription-history` | optional, records every cat mint and move (`FORK.md`, Changes Pending Upstream); takes effect only when the index is created |
 | `--no-index-inscriptions` | INCOMPATIBLE: cats ARE inscriptions here |
 | `server --max-concurrent-requests <N>` | optional. Default with `--index-cat21`: twice the CPU cores |
 | `server --max-queued-requests <N>` | optional. Default with `--index-cat21`: the value of `--max-concurrent-requests`; requests beyond running plus waiting get 503 with `Retry-After` |
@@ -89,7 +90,7 @@ Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ign
 | `src/settings.rs` | wires the flag through; overrides `first_inscription_height()` when active |
 | `src/chain.rs` | `first_cat21_height()`, block 815855 (scan start; the genesis cat is in block 824205) |
 | `src/index/updater/inscription_updater.rs` | the nLockTime check and fake envelope creation |
-| `src/subcommand/server.rs` | `cat21_url_rewrite` (inbound `/cat/`, `/cats`), `cat21_text_layer`, the `--disable-html` gate, the `/cat21/alive` route, the address output cap and the null/unbound outpoint refusal |
+| `src/subcommand/server.rs` | `cat21_url_rewrite` (inbound `/cat/`, `/cats`, `/history/cat/`), `cat21_text_layer`, the `--disable-html` gate, the `/cat21/alive` route, the address output cap and the null/unbound outpoint refusal |
 | `src/subcommand/server/load_limit.rs` | concurrency limit and request timeout, the outermost layer (see `FORK.md`, Load limits) |
 | `src/wallet.rs` | `cat21_decat_json`, the inverse rename for ord's own wallet |
 
@@ -99,7 +100,7 @@ Without `--index-cat21` ord behaves 100% like upstream. With it, the indexer ign
 
 Two axum middlewares in `server.rs` hold every cat21 display transformation.
 
-**`cat21_url_rewrite` (inbound)** rewrites `/cat/` to `/inscription/` and `/cats` to `/inscriptions` BEFORE route matching. It wraps the main router from outside via `Router::new().fallback_service(inner).layer(...)`, because `Router::layer()` runs after route matching and would be too late.
+**`cat21_url_rewrite` (inbound)** rewrites `/cat/` to `/inscription/`, `/cats` to `/inscriptions` and `/history/cat/` to `/history/inscription/` BEFORE route matching. It wraps the main router from outside via `Router::new().fallback_service(inner).layer(...)`, because `Router::layer()` runs after route matching and would be too late.
 
 **`cat21_text_layer` (outbound)** transforms HTML, CSS and JSON bodies when `--index-cat21` is active:
 

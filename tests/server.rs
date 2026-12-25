@@ -264,6 +264,8 @@ fn inscription_page() {
       },
       id: inscription,
       index_cat21: false, // CAT-21 😺
+      move_count: 0,
+      moves: Default::default(),
       number: 0,
       next: None,
       output: Some(TxOut {

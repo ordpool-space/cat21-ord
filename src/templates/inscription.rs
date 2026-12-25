@@ -12,6 +12,8 @@ pub struct InscriptionHtml {
   pub id: InscriptionId,
   pub index_cat21: bool, // CAT-21 😺
   pub inscription: Inscription,
+  pub move_count: u32,
+  pub moves: InscriptionMovesHtml,
   pub next: Option<InscriptionId>,
   pub number: i32,
   pub output: Option<TxOut>,

@@ -956,13 +956,6 @@ fn ctrl_c() {
     thread::sleep(Duration::from_millis(50));
   }
 
-  drop(spawn.child.stderr.take());
-
-  signal::kill(
-    Pid::from_raw(spawn.child.id().try_into().unwrap()),
-    Signal::SIGTERM,
-  )
-  .unwrap();
-
+  spawn.child.kill().unwrap();
   spawn.child.wait().unwrap();
 }
